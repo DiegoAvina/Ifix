@@ -555,6 +555,98 @@ class EnviaLabelTest extends TestCase
         $this->assertSame(1, $this->generateRequests());
     }
 
+    // ── Servicios que exigen sucursal de origen ────────────────────────
+
+    private function branchQuote(Order $order): EnviaQuote
+    {
+        return $this->quote($order, ['options' => [
+            ['carrier' => 'paquetexpress', 'carrierDescription' => 'Paquetexpress', 'service' => 'ground_od', 'serviceDescription' => 'Ocurre - domicilio', 'dropOff' => 'Sucursal a puerta', 'deliveryEstimate' => null, 'deliveryDate' => null, 'totalPrice' => 24.36, 'currency' => 'MXN'],
+            ['carrier' => 'paquetexpress', 'carrierDescription' => 'Paquetexpress', 'service' => 'ground', 'serviceDescription' => 'Terrestre', 'dropOff' => 'Puerta a puerta', 'deliveryEstimate' => null, 'deliveryDate' => null, 'totalPrice' => 191.40, 'currency' => 'MXN'],
+        ]]);
+    }
+
+    public function test_branch_pickup_service_is_refused_before_calling_envia(): void
+    {
+        $this->fakeEnvia($this->generated());
+        $order = $this->order();
+        $quote = $this->branchQuote($order);
+
+        $this->assertRefused(fn () => $this->generate($order, $quote, option: 0), 'IFIX no tiene sucursal de origen configurada');
+
+        // Ni con la preferencia del panel apagada: sin sucursal configurada no se compra.
+        EnviaSetting::current()->update(['exclude_branch_pickup' => false]);
+        $this->assertRefused(fn () => $this->generate($order, $quote, option: 0), 'IFIX no tiene sucursal de origen configurada');
+
+        $this->assertSame(0, $this->generateRequests());
+        $this->assertSame(0, EnviaShipment::query()->count());
+
+        // La opción puerta a puerta de la misma paquetería sí se puede comprar.
+        $this->assertSame(EnviaShipment::GENERATED, $this->generate($order, $quote, option: 1)->status);
+    }
+
+    public function test_missing_origin_branch_answer_is_remembered_for_that_service_only(): void
+    {
+        $this->fakeEnvia(['meta' => 'error', 'error' => ['code' => 1127, 'description' => 'Invalid Option', 'message' => 'Origin branch code is required for branch to home service.']]);
+        $order = $this->order();
+        // Sin dropOff: la cotización no dice que exige sucursal.
+        $quote = $this->quote($order, ['options' => [
+            ['carrier' => 'paquetexpress', 'carrierDescription' => 'Paquetexpress', 'service' => 'ground_xx', 'serviceDescription' => 'Especial', 'deliveryEstimate' => null, 'deliveryDate' => null, 'totalPrice' => 30.0, 'currency' => 'MXN'],
+        ]]);
+
+        $shipment = $this->generate($order, $quote, option: 0);
+
+        $this->assertSame(EnviaShipment::FAILED, $shipment->status);
+        $this->assertSame(1127, $shipment->error_code);
+        $this->assertStringContainsString('sucursal de origen', $shipment->error_message);
+
+        $settings = EnviaSetting::current();
+        $this->assertSame(['paquetexpress:ground_xx'], $settings->branch_required_services);
+        $this->assertTrue($settings->requiresOriginBranch('paquetexpress', 'ground_xx'));
+        // Solo ese servicio: la paquetería y sus otros servicios siguen disponibles.
+        $this->assertFalse($settings->requiresOriginBranch('paquetexpress', 'ground'));
+        $this->assertFalse($settings->isQuoteOnly('paquetexpress', 'ground_xx'));
+        $this->assertNull($settings->branchPickupBlocker(['carrier' => 'paquetexpress', 'service' => 'ground', 'dropOff' => 'Puerta a puerta']));
+        $this->assertSame([], $settings->excluded_services ?? []);
+
+        // El siguiente intento con ese servicio ya no llega a Envia.
+        $this->assertRefused(fn () => $this->generate($order, $quote, option: 0), 'sucursal de origen');
+        $this->assertSame(1, $this->generateRequests());
+    }
+
+    public function test_other_1127_errors_are_not_learned(): void
+    {
+        $this->fakeEnvia(['meta' => 'error', 'error' => ['code' => 1127, 'description' => 'Invalid Option', 'message' => 'The service is not available for this route.']]);
+        $order = $this->order();
+
+        $shipment = $this->generate($order, $this->quote($order), option: 0);
+
+        $this->assertSame(EnviaShipment::FAILED, $shipment->status);
+        $this->assertSame([], EnviaSetting::current()->branch_required_services ?? []);
+        $this->assertNull(EnviaSetting::current()->branchPickupBlocker(['carrier' => 'dhl', 'service' => 'express']));
+    }
+
+    public function test_panel_shows_branch_pickup_options_disabled_with_the_reason(): void
+    {
+        $order = $this->order();
+        $this->branchQuote($order);
+        $this->actingAs($this->staff(), 'staff');
+
+        $this->fakeEnvia($this->generated());
+
+        Livewire::test(ManageOrder::class, ['record' => $order->getRouteKey()])
+            ->mountAction('envia_label')
+            ->assertActionDataSet(['option' => '1'])
+            ->assertSee('No disponible: Requiere llevar el paquete a una sucursal');
+
+        // Aunque alguien fuerce la opción deshabilitada, el servidor la rechaza sin llamar a Envia.
+        Livewire::test(ManageOrder::class, ['record' => $order->getRouteKey()])
+            ->callAction('envia_label', ['option' => '0', 'confirm' => true])
+            ->assertNotified('No se generó la guía');
+
+        Http::assertNothingSent();
+        $this->assertSame(0, EnviaShipment::query()->count());
+    }
+
     public function test_documented_quote_only_service_is_not_offered_in_the_panel(): void
     {
         $order = $this->order();

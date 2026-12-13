@@ -2,6 +2,7 @@
 
 namespace App\Models\Shipping;
 
+use App\Services\Shipping\Envia\ServiceModality;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Cache;
@@ -60,6 +61,8 @@ class EnviaSetting extends Model
         'selection_strategy',
         'excluded_services',
         'exclude_branch_delivery',
+        'exclude_branch_pickup',
+        'branch_required_services',
         'max_label_price',
     ];
 
@@ -70,6 +73,8 @@ class EnviaSetting extends Model
         'auto_prepare' => 'boolean',
         'excluded_services' => 'array',
         'exclude_branch_delivery' => 'boolean',
+        'exclude_branch_pickup' => 'boolean',
+        'branch_required_services' => 'array',
         'max_label_price' => 'float',
     ];
 
@@ -84,6 +89,14 @@ class EnviaSetting extends Model
         try {
             // Atributos crudos en caché, no el modelo (ver ShippingSetting).
             $attributes = Cache::rememberForever(self::CACHE_KEY, fn () => static::query()->first()?->getAttributes());
+
+            // Copia guardada antes de una migración que agregó columnas: le
+            // faltarían (y se leerían como null, p. ej. exclude_branch_delivery
+            // apagado). Se vuelve a leer de la base.
+            if ($attributes && array_diff((new static)->getFillable(), array_keys($attributes)) !== []) {
+                Cache::forget(self::CACHE_KEY);
+                $attributes = Cache::rememberForever(self::CACHE_KEY, fn () => static::query()->first()?->getAttributes());
+            }
         } catch (QueryException) {
             $attributes = null;
         }
@@ -100,6 +113,7 @@ class EnviaSetting extends Model
             'selection_strategy' => 'cheapest',
             'excluded_services' => [],
             'exclude_branch_delivery' => true,
+            'exclude_branch_pickup' => true,
             'max_label_price' => null,
         ]);
     }
@@ -149,6 +163,60 @@ class EnviaSetting extends Model
             $setting->quote_only_services = $list;
             $setting->save();
         }
+    }
+
+    /**
+     * IFIX tiene una sucursal de origen configurada para servicios
+     * "Sucursal a puerta". Todavía no existe esa configuración (cómo se
+     * indica la sucursal a Envia está pendiente de investigar en su
+     * documentación): mientras devuelva false, esos servicios no se compran
+     * aunque se apague exclude_branch_pickup.
+     */
+    public function hasOriginBranch(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Envia rechazó este servicio por falta de sucursal de origen (1127).
+     * Solo la combinación paquetería:servicio, nunca la paquetería completa.
+     */
+    public function requiresOriginBranch(string $carrier, string $service): bool
+    {
+        return in_array(strtolower($carrier.':'.$service), array_map('strtolower', $this->branch_required_services ?? []), true);
+    }
+
+    /**
+     * Registra un servicio que Envia rechazó por falta de sucursal de origen.
+     */
+    public static function rememberBranchRequired(string $carrier, string $service): void
+    {
+        $setting = static::query()->firstOrNew();
+        $key = strtolower($carrier.':'.$service);
+        $list = $setting->branch_required_services ?? [];
+
+        if (! in_array($key, $list, true)) {
+            $list[] = $key;
+            $setting->branch_required_services = $list;
+            $setting->save();
+        }
+    }
+
+    /**
+     * Motivo por el que no se puede comprar una opción que exige llevar el
+     * paquete a una sucursal (o que Envia rechazó por eso), o null.
+     */
+    public function branchPickupBlocker(array $option): ?string
+    {
+        $needsBranch = ServiceModality::picksUpAtBranch($option)
+            || $this->requiresOriginBranch((string) ($option['carrier'] ?? ''), (string) ($option['service'] ?? ''));
+
+        return match (true) {
+            ! $needsBranch => null,
+            ! $this->hasOriginBranch() => 'Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada.',
+            $this->exclude_branch_pickup => 'Requiere llevar el paquete a una sucursal (excluido en el panel).',
+            default => null,
+        };
     }
 
     /**

@@ -58,6 +58,7 @@ class EnviaSettingsPage extends Page implements HasForms
             'selection_strategy' => 'cheapest',
             'excluded_services' => [],
             'exclude_branch_delivery' => true,
+            'exclude_branch_pickup' => true,
         ]);
     }
 
@@ -113,6 +114,10 @@ class EnviaSettingsPage extends Page implements HasForms
                         Forms\Components\Toggle::make('exclude_branch_delivery')
                             ->label('No elegir entregas en sucursal')
                             ->helperText('Descarta servicios donde el cliente recoge en sucursal ("ocurre").')
+                            ->inline(false),
+                        Forms\Components\Toggle::make('exclude_branch_pickup')
+                            ->label('No elegir servicios que requieren llevar el paquete a sucursal')
+                            ->helperText('Servicios "Sucursal a puerta". Mientras IFIX no tenga sucursal de origen configurada, nunca se compran aunque apagues esta opción.')
                             ->inline(false),
                         Forms\Components\TextInput::make('max_label_price')
                             ->label('Precio máximo por guía')
@@ -237,6 +242,9 @@ class EnviaSettingsPage extends Page implements HasForms
             $line('Servicios que solo cotizan (no se ofrecen al generar guía): '
                 .implode(', ', array_unique([...EnviaSetting::DOCUMENTED_QUOTE_ONLY, ...(EnviaSetting::current()->quote_only_services ?? [])]))
                 .'. Se agregan solos cuando Envia rechaza un servicio con el código 1172.', true),
+            $line('Servicios que requieren sucursal de origen (no se compran: IFIX no tiene sucursal configurada): los "Sucursal a puerta"'
+                .(($learned = EnviaSetting::current()->branch_required_services ?? []) ? ' y '.implode(', ', $learned) : '')
+                .'. Se agregan solos cuando Envia rechaza un servicio por falta de sucursal (código 1127).', true),
         ]));
     }
 

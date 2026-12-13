@@ -182,6 +182,12 @@ class EnviaLabelService
             throw new InvalidArgumentException('Envia no permite comprar guías de ese servicio (solo cotiza). Elige otra opción.');
         }
 
+        // "Sucursal a puerta" sin sucursal de origen configurada: Envia la
+        // rechazaría (1127). Se bloquea antes de llamar a Envia.
+        if ($blocker = EnviaSetting::current()->branchPickupBlocker($option)) {
+            throw new InvalidArgumentException($blocker.' Elige un servicio puerta a puerta.');
+        }
+
         $settings = EnviaSetting::current();
         $origin = $this->origin($settings, $quote);
         $destination = $this->destination($recipient, $quote);
@@ -321,9 +327,15 @@ class EnviaLabelService
             EnviaSetting::rememberQuoteOnly($shipment->carrier, $shipment->service);
         }
 
+        if ($e->isMissingOriginBranch()) {
+            // Solo este servicio de esta paquetería, no la paquetería completa.
+            EnviaSetting::rememberBranchRequired($shipment->carrier, $shipment->service);
+        }
+
         $message = match (true) {
             $e->isInsufficientBalance() => 'Saldo insuficiente en Envia. Recarga saldo y vuelve a intentar.',
             $e->isQuoteOnlyService() => 'Envia indica que ese servicio solo es para cotizar. Elige otra opción.',
+            $e->isMissingOriginBranch() => 'Envia exige una sucursal de origen para ese servicio (hay que llevar el paquete a sucursal) y IFIX no tiene una configurada. Elige un servicio puerta a puerta.',
             default => $e->getMessage(),
         };
 

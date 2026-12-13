@@ -57,4 +57,16 @@ class EnviaException extends RuntimeException
     {
         return $this->apiCode === 1172;
     }
+
+    /**
+     * Falta la sucursal de origen para un servicio "Sucursal a puerta".
+     * El 1127 es un "Invalid Option" genérico: solo cuenta si el mensaje lo
+     * confirma (sandbox 13/12/2026: "Origin branch code is required for
+     * branch to home service").
+     */
+    public function isMissingOriginBranch(): bool
+    {
+        return $this->apiCode === 1127
+            && (bool) preg_match('/\borigin\b.*\bbranch\b|\bbranch\b.*\borigin\b/i', $this->getMessage());
+    }
 }

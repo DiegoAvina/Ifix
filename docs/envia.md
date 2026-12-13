@@ -255,11 +255,43 @@ La más chica (largo × ancho × alto) entre las **reales** activas **con peso m
 |---|---|---|
 | Preparar al confirmarse el pago | Encendido | Además, `ENVIA_AUTO_PREPARE` en el `.env` (por omisión `true`; `false` en pruebas). |
 | Criterio | Menor precio | Menor precio · Menor tiempo (días según la fecha estimada de Envia o el mayor número de "1-2 días"; empate → precio) · Equilibrio (50 % precio + 50 % días, normalizados; empate → precio). |
-| No elegir entregas en sucursal | Encendido | Descarta servicios donde el **cliente** recoge ("Puerta a sucursal", "Door - Branch", "Domicilio - ocurre"). "Sucursal a puerta" sí se permite: la tienda lleva el paquete y llega al domicilio. |
+| No elegir entregas en sucursal | Encendido | Descarta servicios donde el **cliente** recoge ("Puerta a sucursal", "Door - Branch", "Domicilio - ocurre"). |
+| No elegir servicios que requieren llevar el paquete a sucursal | Encendido | Servicios "Sucursal a puerta" ("Branch - Door", "Ocurre - domicilio"). **Mientras IFIX no tenga sucursal de origen configurada, nunca se compran aunque se apague** (ver abajo). |
 | Precio máximo por guía | — | Opciones más caras se descartan. |
 | Excluidos | — | `dhl` (toda la paquetería) o `paquetexpress:ground_do` (un servicio). |
 
-Siempre se descartan los servicios que **solo cotizan** (Envia no deja comprar la guía, código 1172).
+Siempre se descartan los servicios que **solo cotizan** (Envia no deja comprar la guía, código 1172) y los que **requieren sucursal de origen** sin tenerla configurada. El motivo queda en el registro de la preparación ("Descartada: …").
+
+### Servicios con sucursal de origen ("Sucursal a puerta")
+
+En la prueba en sandbox, Paquetexpress "Ocurre - domicilio" (`ground_od`, `dropOff` = "Sucursal a puerta") rechazó la guía con el error **1127** ("Origin branch code is required for branch to home service"): la tienda tiene que llevar el paquete a una sucursal y Envia exige su código. IFIX no tiene sucursal de origen configurada (cómo se indica a Envia está **pendiente de investigar** en su documentación), así que:
+
+- **Modalidad** (`ServiceModality`): se lee `dropOff` ("Sucursal a puerta" → origen sucursal, destino puerta); si no viene, el nombre del servicio ("Ocurre - domicilio"). Sin texto reconocible no se adivina.
+- **Selección automática:** esos servicios se descartan con el motivo "Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada."
+- **Generación manual:** aparecen deshabilitados ("No disponible: …") y `EnviaLabelService` los rechaza **antes de llamar a Envia**, aunque se fuerce la opción.
+- **Interruptor:** apagarlo no habilita nada mientras `EnviaSetting::hasOriginBranch()` sea `false`. Cuando exista la configuración de sucursal, el interruptor decidirá si se usan.
+- **Aprendizaje del 1127:** si Envia rechaza una guía con 1127 **y** el mensaje habla de sucursal de origen, se guarda solo esa combinación `paquetería:servicio` en `branch_required_services` (nunca la paquetería completa). Otros 1127 no se aprenden. La lista se ve en Tienda en línea → Envia.
+
+### Impacto económico (sandbox, 13/12/2026)
+
+⚠️ Precios del **sandbox** (no son reales) hacia C.P. 44720 (Guadalajara), con el costo de manejo local en $0. Sirven para comparar, no como tarifa definitiva.
+
+| Escenario | Paquete | "Sucursal a puerta" (no comprable) | Puerta a puerta más barato | Cobra el checkout | Margen puerta a puerta |
+|---|---|---|---|---|---|
+| Un producto chico | 0.103 kg | $11.60 | $124.72 (Estafeta Metropolitano) | $79 | **−$45.72** |
+| Un producto de 500 ml | 0.7 kg | $11.60 | $124.72 | $79 | **−$45.72** |
+| Un producto de 1 L | 1.41 kg | $24.36 | $124.72 | $79 | **−$45.72** |
+| Dos de 1 L | 2.51 kg | $37.12 | $124.72 | $79 | **−$45.72** |
+| Pedido mixto | 2.28 kg | $37.12 | $124.72 | $79 | **−$45.72** |
+| Pedido grande | 6.18 kg | $88.16 | $124.72 | $169 | $44.28 |
+
+Otras opciones puerta a puerta en la misma ruta: Paquetexpress terrestre $191.40–$236.64, Estafeta Siguiente Día $191.72–$323.72, DHL Economy $305.30–$605.79. Las opciones "Puerta a sucursal" (el cliente recoge) cuestan $13.92–$90.48 pero se excluyen por omisión.
+
+Conclusión: con la tarifa de $79, **cada pedido local de hasta ~2.5 kg perdería unos $46 de envío** con el servicio puerta a puerta más barato. Las cotizaciones de prueba anteriores mostraban márgenes positivos porque elegían "Sucursal a puerta", que no se puede comprar. Para recuperar esos precios habría que llevar los paquetes a una sucursal (configurar la sucursal de origen) o revisar las tarifas del checkout; ambas son decisiones pendientes, fuera de esta corrección. Las tarifas del sandbox deben confirmarse con cotizaciones reales.
+
+### Caché de la configuración
+
+`EnviaSetting::current()` guarda la fila en caché sin vencimiento. Si a la copia guardada le falta una columna (porque se guardó antes de una migración), se vuelve a leer de la base: antes, `exclude_branch_delivery` se leía como vacío y las entregas en sucursal no se excluían.
 
 ### Registro
 
@@ -391,7 +423,7 @@ El modo prueba se niega a correr si `ENVIA_BASE_URL` no es el sandbox. No genera
 
 ## Pruebas
 
-`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) y `tests/Feature/EnviaTrackingTest.php` (firma del webhook, duplicados, avisos tardíos, "Entregado", revisión, respaldo, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
+`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) y `tests/Feature/EnviaBranchPickupTest.php` (modalidad por `dropOff`, sucursal de origen, interruptor, caché de la configuración) y `tests/Feature/EnviaTrackingTest.php` (firma del webhook, duplicados, avisos tardíos, "Entregado", revisión, respaldo, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
 
 ## Puntos de la documentación por confirmar en sandbox
 

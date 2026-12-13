@@ -193,14 +193,19 @@ class ManageOrderExtension extends ViewPageExtension
                     }
 
                     $quote = $this->labels()->latestValidQuote($record);
-                    // Sin los servicios que Envia no deja comprar (código 1172).
-                    $options = collect($this->buyableOptions($quote))->mapWithKeys(fn (array $option, int $index) => [(string) $index => sprintf(
-                        '%s · %s — $%s %s%s',
+                    // Sin los servicios que Envia no deja comprar (código 1172). Los que
+                    // exigen sucursal de origen se ven, deshabilitados y con el motivo.
+                    $settings = EnviaSetting::current();
+                    $listed = array_filter($quote->options ?? [], fn (array $option) => ! $settings->isQuoteOnly($option['carrier'], $option['service']));
+                    $branchBlocked = array_filter(array_map(fn (array $option) => $settings->branchPickupBlocker($option), $listed));
+                    $options = collect($listed)->mapWithKeys(fn (array $option, int $index) => [(string) $index => sprintf(
+                        '%s · %s — $%s %s%s%s',
                         $option['carrierDescription'],
                         $option['serviceDescription'],
                         number_format($option['totalPrice'], 2),
                         $option['currency'],
                         $option['deliveryEstimate'] ? ' · '.$option['deliveryEstimate'] : '',
+                        isset($branchBlocked[$index]) ? ' — No disponible: '.$branchBlocked[$index] : '',
                     )]);
                     $price = fn (Forms\Get $get) => ($option = $quote->options[(int) $get('option')] ?? null)
                         ? '$'.number_format($option['totalPrice'], 2).' '.$option['currency']
@@ -212,6 +217,7 @@ class ManageOrderExtension extends ViewPageExtension
                             ->label('Opción de la cotización del '.$quote->created_at->timezone(config('app.timezone'))->format('d/m/Y H:i')
                                 .' ('.($quote->box['name'] ?? 'caja').', '.rtrim(rtrim(number_format($quote->weight_kg, 3, '.', ''), '0'), '.').' kg)')
                             ->options($options->all())
+                            ->disableOptionWhen(fn (string $value) => isset($branchBlocked[(int) $value]))
                             ->required()
                             ->live(),
                         Forms\Components\Section::make('Destinatario')
@@ -436,7 +442,8 @@ class ManageOrderExtension extends ViewPageExtension
 
     /**
      * Opciones de una cotización con las que se puede comprar guía (sin las
-     * que Envia solo cotiza). Conserva el índice original.
+     * que Envia solo cotiza ni las que exigen sucursal de origen). Conserva
+     * el índice original.
      *
      * @return array<int, array>
      */
@@ -444,7 +451,8 @@ class ManageOrderExtension extends ViewPageExtension
     {
         $settings = EnviaSetting::current();
 
-        return array_filter($quote->options ?? [], fn (array $option) => ! $settings->isQuoteOnly($option['carrier'], $option['service']));
+        return array_filter($quote->options ?? [], fn (array $option) => ! $settings->isQuoteOnly($option['carrier'], $option['service'])
+            && $settings->branchPickupBlocker($option) === null);
     }
 
     /**

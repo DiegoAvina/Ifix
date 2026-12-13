@@ -84,3 +84,12 @@ Ayuda a que aparezca el panel de marca de IFIX en Google.
 
 - [ ] Probar en un teléfono real (o DevTools a 375 px) con un producto de descripción larga y varias imágenes: galería con swipe, lightbox y botón "atrás", barra de compra fija, "Ver descripción completa" y "Ver todas" en especificaciones
 - [ ] Mandar capturas para una revisión de diseño visual (jerarquía, contraste, ritmo)
+
+---
+
+## Envíos con Envia: costo puerta a puerta vs. lo que cobra el checkout
+
+- [ ] Decidir cómo cubrir el envío: en sandbox, el servicio puerta a puerta más barato a Guadalajara cuesta $124.72 y el checkout cobra $79 (pérdida de ~$46 por pedido de hasta ~2.5 kg). Detalle en docs/envia.md, "Impacto económico"
+- [ ] Opción A: llevar los paquetes a una sucursal de Paquetexpress ("Sucursal a puerta", desde $11.60). Pendiente investigar en la documentación de Envia cómo se configura la sucursal de origen (error 1127)
+- [ ] Opción B: revisar las tarifas del checkout
+- [ ] Confirmar las tarifas con cotizaciones reales (las del sandbox no son reales)

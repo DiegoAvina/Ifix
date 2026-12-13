@@ -81,6 +81,9 @@
                                             @if ($option['quoteOnly'] ?? false)
                                                 <x-filament::badge color="gray" size="sm">Solo cotiza (sin guía)</x-filament::badge>
                                             @endif
+                                            @if ($branchBlocker = \App\Models\Shipping\EnviaSetting::current()->branchPickupBlocker($option))
+                                                <x-filament::badge color="warning" size="sm" :tooltip="$branchBlocker">Requiere sucursal de origen</x-filament::badge>
+                                            @endif
                                         </td>
                                         <td style="{{ $cell }}">
                                             {{ $option['deliveryEstimate'] ?: '—' }}

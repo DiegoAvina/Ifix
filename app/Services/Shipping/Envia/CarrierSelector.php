@@ -15,9 +15,11 @@ use Illuminate\Support\Carbon;
  *              opciones válidas; empate → menor precio.
  *
  * Descarta, con su motivo: servicios que solo cotizan (no dejan comprar
- * guía), servicios excluidos en el panel, entregas en sucursal (si así se
- * configuró) y precios arriba del máximo por guía. Devuelve el registro
- * completo para guardarlo con la preparación.
+ * guía), servicios que exigen llevar el paquete a una sucursal de origen
+ * (sin sucursal configurada nunca se compran), servicios excluidos en el
+ * panel, entregas en sucursal (si así se configuró) y precios arriba del
+ * máximo por guía. Devuelve el registro completo para guardarlo con la
+ * preparación.
  */
 class CarrierSelector
 {
@@ -47,8 +49,9 @@ class CarrierSelector
 
             $why = match (true) {
                 $settings->isQuoteOnly($option['carrier'], $option['service']) => 'solo cotiza (Envia no deja comprar la guía)',
+                ($branch = $settings->branchPickupBlocker($option)) !== null => $branch,
                 in_array($key, $excludedServices, true) || in_array(strtolower($option['carrier']), $excludedServices, true) => 'excluido en el panel',
-                $settings->exclude_branch_delivery && $this->deliversToBranch($option) => 'entrega en sucursal (el cliente tendría que recogerlo)',
+                $settings->exclude_branch_delivery && ServiceModality::deliversToBranch($option) => 'entrega en sucursal (el cliente tendría que recogerlo)',
                 $settings->max_label_price !== null && $summary['price'] > $settings->max_label_price => 'precio arriba del máximo por guía ($'.number_format($settings->max_label_price, 2).')',
                 default => null,
             };
@@ -134,22 +137,5 @@ class CarrierSelector
         }
 
         return null;
-    }
-
-    /**
-     * El paquete llega a una sucursal ("ocurre"), no al domicilio. Envia lo
-     * describe en dropOffDescription ("Puerta a sucursal", "Door - Branch");
-     * si no viene, en el nombre del servicio ("Domicilio - ocurre").
-     */
-    private function deliversToBranch(array $option): bool
-    {
-        $text = mb_strtolower((string) (($option['dropOff'] ?? null) ?: ($option['serviceDescription'] ?? '')));
-        $parts = preg_split('/\s+(?:a|-|→|to)\s+/u', $text);
-
-        if (count($parts) < 2) {
-            return false;
-        }
-
-        return (bool) preg_match('/sucursal|branch|ocurre/u', end($parts));
     }
 }

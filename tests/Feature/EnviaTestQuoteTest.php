@@ -196,16 +196,19 @@ class EnviaTestQuoteTest extends TestCase
 
         // Comparación de paqueterías con el criterio del panel (más barata).
         $this->assertSame('cheapest', $decision['strategy']);
-        $this->assertSame('paquetexpress', $decision['selected_option']['carrier']);
-        $this->assertCount(4, $decision['candidates']);
+        // Paquetexpress "Sucursal a puerta" ($91.60) exige sucursal de origen: se descarta con su motivo.
+        $this->assertSame('estafeta', $decision['selected_option']['carrier']);
+        $this->assertSame('local', $decision['selected_option']['service']);
+        $this->assertStringContainsString('sucursal de origen', collect($decision['excluded'])->firstWhere('price', 91.6)['why']);
+        $this->assertCount(3, $decision['candidates']);
         $this->assertSame(3, $this->rateRequests());
 
         // Costos: Envia + manejo contra lo que cobraría el checkout.
         $charge = app(ShippingRateCalculator::class)->quote('44720', $decision['checkout']['subtotal'], 2.5)->total;
         $this->assertEquals($charge, $decision['checkout']['charge']);
-        $this->assertEquals(91.60, $decision['costs']['envia']);
-        $this->assertEquals(111.60, $decision['costs']['real_cost']);
-        $this->assertEquals(round($charge - 111.60, 2), $decision['costs']['margin']);
+        $this->assertEquals(124.72, $decision['costs']['envia']);
+        $this->assertEquals(144.72, $decision['costs']['real_cost']);
+        $this->assertEquals(round($charge - 144.72, 2), $decision['costs']['margin']);
         $this->assertEquals($charge, $quote->customer_paid);
 
         // Nunca se generó nada.

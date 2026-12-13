@@ -314,9 +314,9 @@ class EnviaPreparationTest extends TestCase
         $this->assertSame('cheapest', $preparation->strategy);
         $this->assertSame($box->id, $preparation->shipping_box_id);
         $this->assertSame(1.0, $preparation->weight_kg); // 2 × 400 g + 200 g de caja
-        // $11.60 "Sucursal a puerta": la tienda lo deja en sucursal y llega al domicilio.
-        $this->assertSame('paquetexpress', $preparation->selected_option['carrier']);
-        $this->assertSame('ground_od', $preparation->selected_option['service']);
+        // $11.60 "Sucursal a puerta" exige sucursal de origen (IFIX no tiene): gana Estafeta puerta a puerta.
+        $this->assertSame('estafeta', $preparation->selected_option['carrier']);
+        $this->assertSame('local', $preparation->selected_option['service']);
         $this->assertNotNull($preparation->prepared_at);
 
         // La cotización queda en el historial y apunta a la opción elegida.
@@ -328,7 +328,7 @@ class EnviaPreparationTest extends TestCase
         $excluded = collect($preparation->decision['excluded'])->keyBy(fn ($c) => $c['carrier'].':'.$c['service']);
         $this->assertSame('solo cotiza (Envia no deja comprar la guía)', $excluded['Estafeta:Ground']['why']);
         $this->assertStringContainsString('sucursal', $excluded['Paquetexpress:Ground_do']['why']);
-        $this->assertArrayNotHasKey('Paquetexpress:Ground_od', $excluded->all()); // llega a domicilio
+        $this->assertSame('Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada.', $excluded['Paquetexpress:Ground_od']['why']);
         $this->assertSame(3, $this->rateRequests());
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/ship/generate'));
     }
@@ -542,7 +542,7 @@ class EnviaPreparationTest extends TestCase
 
         $this->artisan("envia:preparar {$order->id}")
             ->expectsOutput("Pedido {$order->reference}: Listo para generar guía")
-            ->expectsOutput('  Elegida: Paquetexpress · Ground_od · $11.60')
+            ->expectsOutput('  Elegida: Estafeta · Local · $124.72')
             ->assertSuccessful();
     }
 
@@ -559,7 +559,7 @@ class EnviaPreparationTest extends TestCase
         Livewire::test(ManageOrder::class, ['record' => $order->getRouteKey()])
             ->assertSee('Preparación de envío')
             ->assertSee('Listo para generar guía')
-            ->assertSee('Paquetexpress · Ground_od · $11.60')
+            ->assertSee('Estafeta · Local · $124.72')
             ->mountAction('envia_preparation')
             ->assertSee('Menor precio')
             ->assertSee('Cajas evaluadas')
@@ -604,6 +604,7 @@ class EnviaPreparationTest extends TestCase
                 'auto_prepare' => false,
                 'selection_strategy' => 'balanced',
                 'exclude_branch_delivery' => false,
+                'exclude_branch_pickup' => false,
                 'max_label_price' => 250,
                 'excluded_services' => ['UPS', 'paquetexpress:ground_do', 'ups'],
             ])
@@ -614,6 +615,9 @@ class EnviaPreparationTest extends TestCase
         $this->assertFalse($settings->auto_prepare);
         $this->assertSame('balanced', $settings->selection_strategy);
         $this->assertFalse($settings->exclude_branch_delivery);
+        $this->assertFalse($settings->exclude_branch_pickup);
+        // La preferencia apagada no habilita servicios sin sucursal de origen configurada.
+        $this->assertNotNull($settings->branchPickupBlocker(['carrier' => 'paquetexpress', 'service' => 'ground_od', 'dropOff' => 'Sucursal a puerta']));
         $this->assertSame(250.0, $settings->max_label_price);
         $this->assertSame(['ups', 'paquetexpress:ground_do'], $settings->excluded_services);
     }
