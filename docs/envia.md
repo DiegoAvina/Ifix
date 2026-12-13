@@ -1,0 +1,284 @@
+# Integración con Envia.com
+
+Guías de paquetería desde el **panel de Lunar**. El checkout **no** usa Envia: sigue cobrando con las tarifas de "Ajustes de envío".
+
+Documentación oficial: https://docs.envia.com/docs/getting-started
+
+## Estado por etapas
+
+| Etapa | Contenido | Estado |
+|---|---|---|
+| 1 | Auditoría y arquitectura | ✅ |
+| 2 | Configuración y cliente HTTP (`EnviaClient`) | ✅ |
+| 3 | Cotizaciones (peso por producto, catálogo de cajas, historial) | ✅ |
+| 4 | Generación de guías (anti-duplicados, solo sandbox) | ✅ Infraestructura lista; falta la primera guía real de prueba en sandbox |
+| 5 | Selección automática al confirmarse el pago (caja, cotización, paquetería) | ✅ |
+| 6 | Generación automática de guías (interruptor apagado, límites, revisión manual) | Pendiente |
+| 7 | Rastreo (webhook oficial + respaldo programado), estado "Entregado" | Pendiente |
+| 8 | Notificaciones al cliente | Pendiente |
+| 9 | "Mis envíos" en la cuenta del cliente | Pendiente |
+| 10 | Panel de envíos (listado, costos, rentabilidad) | Pendiente |
+| 11 | Prueba completa en sandbox y documentación final | Pendiente |
+
+## Decisiones
+
+- **A.** El checkout sigue cobrando las tarifas de IFIX (sin cambios). Envia calcula el costo real después de confirmarse el pago, para medir la rentabilidad de cada envío.
+- **B.** Peso capturado por producto + catálogo de cajas en el panel; el personal elige la caja al cotizar. No se cotiza con datos incompletos sin advertirlo.
+- **C.** La dirección se corrige y confirma en el panel antes de generar la guía (calle, número, colonia, estado por C.P.). El formulario de checkout no cambia.
+- **D.** El pedido pasa a "Enviado" cuando el rastreo confirma que la paquetería recogió el paquete, no al generar la guía.
+
+## Variables de entorno
+
+| Variable | Por omisión | Descripción |
+|---|---|---|
+| `ENVIA_TOKEN` | — | API key de Envia. Pruebas: crearla en https://shipping-test.envia.com/settings/developers. Real: https://shipping.envia.com/settings/developers. **Nunca** se manda al navegador ni se registra en los logs. |
+| `ENVIA_BASE_URL` | `https://api-test.envia.com` | API de envíos (cotizar, guías, rastreo, cancelar). Real: `https://api.envia.com`. |
+| `ENVIA_QUERIES_URL` | `https://queries.test.envia.com` | API de administración (paqueterías, webhooks). Real: `https://queries.envia.com`. |
+| `ENVIA_GEOCODES_URL` | `https://geocodes.envia.com` | Códigos postales. Sin token y sin ambiente de pruebas. Normalmente no se cambia. |
+| `ENVIA_LABELS_ENABLED` | `false` | **Seguro.** Mientras sea `false`, generar y cancelar guías está bloqueado y no se gasta saldo. Cotizar, rastrear y consultar sí funcionan. Aunque sea `true`, **por ahora solo se generan guías con `ENVIA_BASE_URL` de pruebas** (`api-test`): el cliente rechaza producción. |
+| `ENVIA_TIMEOUT` | `20` | Segundos de espera para consultas. |
+| `ENVIA_LABEL_TIMEOUT` | `60` | Segundos de espera para generar o cancelar una guía. |
+| `ENVIA_PRINT_SIZE` | `STOCK_4X6` | Tamaño de la etiqueta: `STOCK_4X6` (térmica 4×6), `PAPER_4X6`, `PAPER_7X4.75` o `PAPER_LETTER` (hoja carta). Formato siempre PDF. |
+| `ENVIA_QUOTE_VALID_HOURS` | `24` | Horas que vale una cotización para comprar la guía con ella. |
+| `ENVIA_AUTO_PREPARE` | `true` | Preparar el envío (caja, cotización, paquetería) al confirmarse el pago. También hay un interruptor en el panel. No compra guías. |
+
+⚠️ El token de pruebas solo funciona con los hosts de pruebas, y el real solo con los reales. Cambiar de ambiente = cambiar las **tres** variables juntas (`ENVIA_TOKEN`, `ENVIA_BASE_URL`, `ENVIA_QUERIES_URL`) y correr `php artisan config:clear`.
+
+## Verificar la conexión
+
+```
+php artisan envia:verificar
+php artisan envia:verificar --cp=64060
+```
+
+Revisa el ambiente, el token (lista las paqueterías de México) y un código postal. **No cotiza ni genera guías.**
+
+## Arquitectura
+
+```
+config/envia.php                                   configuración
+app/Services/Shipping/Envia/EnviaClient.php        única clase que llama a la API
+app/Exceptions/Shipping/EnviaException.php         errores con mensaje en español para el panel
+app/Console/Commands/EnviaCheck.php                envia:verificar
+app/Services/Shipping/Envia/EnviaRateService.php   cotiza un pedido (todas las paqueterías en paralelo) y lo guarda
+app/Services/Shipping/Envia/OrderPackageWeight.php peso de los productos del pedido (peso de la variante en Lunar)
+app/Services/Shipping/Envia/EnviaAddressResolver.php ciudad/estado oficiales de un C.P. (caché 30 días)
+app/Models/Shipping/{ShippingBox,EnviaSetting,EnviaQuote}.php
+app/Filament/Resources/ShippingBoxResource.php     panel: Cajas de envío
+app/Filament/Pages/EnviaSettingsPage.php           panel: Envia (remitente, paqueterías, costo de manejo)
+app/Services/Shipping/Envia/EnviaLabelService.php  compra de guías, candado, verificación de intentos y etiqueta PDF
+app/Models/Shipping/EnviaShipment.php              cada intento de guía (historial de operaciones)
+app/Http/Controllers/Admin/EnviaLabelController.php etiqueta PDF (solo personal con permiso de pedidos)
+app/Filament/Extensions/ManageOrderExtension.php   botones del pedido: cotizar, generar guía, verificar, etiqueta, guías
+```
+
+### EnviaClient
+
+| Método | Endpoint (docs.envia.com) | Reintenta | Nota |
+|---|---|---|---|
+| `rate($payload)` | `POST {base}/ship/rate/` | Sí | Una paquetería por petición. `data` vacío = sin cobertura. |
+| `rateMany([carrier => payload])` | `POST {base}/ship/rate/` × N | No | En paralelo (`Http::pool`). Devuelve opciones o `EnviaException` por paquetería. |
+| `generate($payload)` | `POST {base}/ship/generate/` | **Nunca** | Cobra saldo. Bloqueado con `ENVIA_LABELS_ENABLED=false` y fuera de sandbox. |
+| `track($numbers)` | `POST {base}/ship/generaltrack/` | Sí | |
+| `cancel($carrier, $tracking, $folio)` | `POST {base}/ship/cancel/` | **Nunca** | Bloqueado con `ENVIA_LABELS_ENABLED=false`. |
+| `carriers($country)` | `GET {queries}/carrier?country_code=MX` | Sí | |
+| `shipments($query)` | `GET {queries}/shipments?date_from=&date_to=&limit=` | Sí | Solo lectura. Verifica si una guía se creó tras un tiempo agotado. |
+| `zipcode($cp, $country)` | `GET {geocodes}/zipcode/MX/{cp}` | Sí | Sin token. `state.code.2digit` = clave de estado (JA). |
+
+### Manejo de errores
+
+La API de envíos responde **HTTP 200 aunque falle**. `EnviaClient` lanza `EnviaException` cuando:
+
+- `meta` es `"error"` → `apiCode` = `error.code` de Envia (p. ej. `1125` sin cobertura, `1110` saldo insuficiente, `1172` servicio solo de cotización).
+- No viene `meta` (excepción no controlada de Envia) o viene uno inesperado.
+- HTTP 401 (token rechazado o de otro ambiente), 429, 5xx, respuesta que no es JSON, tiempo agotado.
+
+`EnviaException::$ambiguous = true` significa que **no se sabe si la operación se hizo**: generar o cancelar una guía que agotó el tiempo o devolvió una página de error. Envia documenta que en ese caso la guía puede existir y estar cobrada. **No se reintenta**: se verifica primero (etapa 4).
+
+Los logs (`envia.request_failed`) guardan operación, motivo, código, estado HTTP y duración. **Nunca** el token ni el cuerpo de la petición, que lleva datos personales del cliente.
+
+## Cotizaciones (etapa 3)
+
+Solo en el panel. **El checkout y sus tarifas no cambian.** Cotizar no genera guías ni gasta saldo.
+
+### Antes de cotizar (una vez)
+
+1. **Tienda en línea → Cajas de envío**: las cajas que usan, con medidas exteriores reales y peso vacía. Sin medidas no se guardan: nunca se cotiza con dimensiones inventadas.
+2. **Tienda en línea → Envia**: paqueterías a cotizar (identificador de Envia: `fedex`, `dhl`, `estafeta`…; con token aparecen sugerencias), contenido del paquete, **costo de manejo** y remitente. Al guardar, la ciudad y la clave del estado se llenan solas con el C.P. Para cotizar basta el C.P. (si falta, se usa el de *Ajustes de envío*); los demás datos del remitente se exigirán al generar guías.
+3. **Peso de cada producto**: Producto → Envío en Lunar (el mismo campo que ya usa el checkout).
+
+### En el pedido
+
+**Cotizar envío** → elegir caja → peso sugerido (productos + caja vacía, editable si pesaron el paquete) → **Cotizar**. Se muestra la tabla comparativa:
+
+| Paquetería | Servicio | Tiempo estimado | Costo Envia | Costo real (+ manejo) | Cliente pagó | Diferencia |
+|---|---|---|---|---|---|---|
+
+- *Diferencia* = lo que pagó el cliente de envío − (precio de Envia + costo de manejo). Verde: el envío deja margen; rojo: la tienda pone la diferencia.
+- Paquetería sin precio → aparece en "Sin precio" con el motivo (sin cobertura, error de Envia…).
+- Ciudad/estado del destino salen del C.P. (Envia geocodes), no de lo que capturó el cliente; si no coinciden se avisa.
+- Insignia **Pruebas** cuando se cotizó en sandbox (precios no reales).
+
+**Peso volumétrico:** Laravel manda el peso real (productos + caja) y las medidas de la caja; **Envia** aplica el divisor volumétrico de cada servicio (docs.envia.com/docs/volumetric-factor: "configured per service") y devuelve el peso que cobra en `packageDetails`. La comparativa muestra ese "Peso cobrado" (y si fue volumétrico); Laravel no lo recalcula.
+
+**Servicios que solo cotizan:** la cotización de Envia no los marca ("The quote does not mark these services. Estafeta `ground` is one."). Se marcan "Solo cotiza (sin guía)" los documentados (Estafeta `ground`) y los que Envia rechace con el código 1172 al generar (se guardan en `envia_settings.quote_only_services`). Esos no se ofrecen al generar la guía.
+
+**Columnas:** precio de Envia, costo de manejo, costo total para IFIX (Envia + manejo), lo que pagó el cliente y la diferencia (margen o pérdida). Se guardan por separado; el checkout no cambia.
+
+**Origen:** ciudad y estado oficiales del C.P. del remitente (Envia geocodes); los capturados solo se usan si Envia no reconoce el C.P.
+
+**Advertencias** (se guardan con la cotización):
+- Productos sin peso: se usó el *peso por pieza* de Ajustes de envío y se listan cuáles.
+- Peso cotizado menor que productos + caja.
+- Peso mayor que el máximo de la caja.
+
+Si faltan paqueterías, caja, C.P. de destino o Envia no reconoce el C.P., **no se cotiza** y se explica el motivo.
+
+**Cotizaciones de envío** (aparece cuando ya hay alguna) → historial del pedido, la más reciente abierta.
+
+### Tablas
+
+| Tabla | Contenido |
+|---|---|
+| `shipping_boxes` | Cajas: medidas (cm), peso vacía, peso máximo, disponible, orden. |
+| `envia_settings` | Una fila: remitente, paqueterías (`carriers` JSON), contenido, costo de manejo. |
+| `envia_quotes` | Historial: pedido, quién cotizó, copia de la caja, pesos, origen/destino, opciones, errores por paquetería, advertencias, lo que pagó el cliente, costo de manejo, sandbox. |
+
+## Guías (etapa 4)
+
+**Solo ambiente de pruebas (sandbox).** El cliente rechaza `/ship/generate/` si `ENVIA_BASE_URL` no es `api-test`, aunque `ENVIA_LABELS_ENABLED=true`. Producción se habilita en una etapa posterior.
+
+### Configurar el sandbox
+
+1. Crear la cuenta de pruebas: https://accounts-sandbox.envia.com/signup
+2. Crear la API key: https://shipping-test.envia.com/settings/developers → *Developer → API Keys* → *Add*. La llave de pruebas no sirve en producción ni al revés.
+3. Revisar el saldo de pruebas en el panel de sandbox. La documentación no dice si se recarga solo: si falta, Envia responde 1110 (saldo insuficiente) y el panel lo muestra.
+4. En el `.env` del servidor (nunca en el código ni en el chat):
+   ```
+   ENVIA_TOKEN=<llave de pruebas>
+   ENVIA_BASE_URL=https://api-test.envia.com
+   ENVIA_QUERIES_URL=https://queries.test.envia.com
+   ENVIA_LABELS_ENABLED=true
+   # ENVIA_PRINT_SIZE=STOCK_4X6
+   ```
+   y luego `php artisan config:clear` y `php artisan migrate`.
+5. `php artisan envia:verificar --cp=44720`: debe decir *PRUEBAS*, listar paqueterías y reconocer el C.P.
+6. En el panel: **Tienda en línea → Envia** con **todos** los datos del remitente (nombre, teléfono, correo, calle, número, colonia, C.P.), y al menos una caja en **Cajas de envío**.
+
+### Generar una guía
+
+En el pedido: **Cotizar envío** → **Generar guía**. El formulario muestra:
+- la opción de la última cotización vigente (paquetería, servicio, precio, tiempo); se compra **exactamente** ese servicio, con la caja y el peso cotizados;
+- el destinatario para confirmar o corregir (calle y número separados, colonia con sugerencias del C.P.); ciudad, estado y C.P. son los oficiales con los que se cotizó; **el pedido no se modifica**;
+- **lo que se va a cobrar** y una casilla obligatoria "Confirmo la compra de esta guía por $X".
+
+Si algo lo impide (sin token, interruptor apagado, fuera de sandbox, remitente incompleto, sin cotización vigente o guía activa) se explica en lugar del botón de compra.
+
+Al generar se guardan número de guía, paquetería, servicio, folio, `shipmentId` de Envia, URL de rastreo, precio cotizado y cobrado, saldo restante, quién autorizó y una **copia privada del PDF** (`storage/app/private/envia/labels/`). La etiqueta se abre o descarga con el botón **Etiqueta** o desde **Guías** (ruta `/lunar/envia/guias/{id}/etiqueta`, solo personal con permiso de pedidos; nunca pública).
+
+### Protección contra duplicados
+
+1. **Candado por pedido** (`Cache::lock`) durante la compra: un segundo clic o pestaña recibe "Ya se está generando una guía".
+2. **Índice único** `envia_shipments.active_order_id`: la base de datos no admite dos guías activas (pendiente, por verificar o generada) del mismo pedido.
+3. **Nunca se reintenta.** Si Envia no contesta, responde HTML o una respuesta sin número de guía, el intento queda **Por verificar** y bloquea nuevos intentos.
+
+### Verificar un intento
+
+Botón **Verificar intento de guía** (aparece solo cuando hace falta). Siguiendo la recomendación de Envia ("list the shipments created since your request … Retry only when it is not there"), busca en `GET /shipments` los envíos de ese día ±1 y los muestra (guía, servicio, estado, fecha, total, destinatario y si coincide la referencia del pedido). El personal elige:
+- **Es esta guía**: queda como generada con ese número (la etiqueta se baja del panel de Envia).
+- **Ninguno: no se creó**: libera el pedido para un nuevo intento. Exige una búsqueda exitosa de los últimos 30 minutos y confirmar que también se revisó el panel de Envia.
+
+Un intento que se quedó en *Generando…* más de 3 minutos (proceso interrumpido) también pide verificación.
+
+### Errores
+
+| Caso | Resultado |
+|---|---|
+| Saldo insuficiente (1110) | No generada; mensaje "Saldo insuficiente". Se puede reintentar tras recargar. |
+| Servicio solo de cotización (1172) | No generada; elegir otra opción. |
+| HTTP 200 con `meta: "error"` | No generada; mensaje y código de Envia. |
+| Token rechazado (401) | No generada; revisar token y ambiente. |
+| Tiempo agotado, HTML, respuesta sin número de guía | **Por verificar**; sin reintento. |
+| No se pudo guardar el PDF | La guía queda generada; el PDF se vuelve a pedir al abrir la etiqueta. |
+
+Historial: cada intento queda en **Guías** con su bitácora (quién autorizó, respuesta, verificaciones) y como comentario en la línea de tiempo del pedido. Los logs no guardan token, URL de etiqueta ni datos del cliente.
+
+### Tabla
+
+| Tabla | Contenido |
+|---|---|
+| `envia_shipments` | Un registro por intento: estado (`pending`, `ambiguous`, `generated`, `failed`), opción y precio cotizados, caja, peso, origen, destino confirmado, referencia, guía, folio, id de Envia, URL de rastreo y etiqueta, copia del PDF, precio cobrado, saldo, error, verificación, bitácora, quién autorizó. |
+
+Pendiente para etapas siguientes: cancelar guías, rastreo y habilitar producción.
+
+## Selección automática (etapa 5)
+
+Cuando un pedido pasa a **pagado** (`payment-received`: webhook de Mercado Pago, reconciliación o cambio manual en el panel), se prepara su envío en la **cola actual**. **No compra guías.**
+
+```
+Order "saved" (status → payment-received)
+  → OrderShippingObserver (encola DESPUÉS del commit del pago; si se revierte, nada)
+  → PrepareEnviaShipment (cola, único por pedido, 3 intentos solo por fallos de Envia)
+  → ShipmentPreparer
+       OrderPackageWeight  peso de productos (solo pesos capturados)
+       BoxSelector         caja más chica (por volumen) que soporta el peso
+       EnviaRateService    cotización en paralelo (queda en el historial)
+       CarrierSelector     opción según el criterio del panel
+  → envia_preparations (una por pedido) + registro de la decisión
+```
+
+El flujo de pagos no se modificó: el observer escucha el cambio de estado del pedido.
+
+### Estados de la preparación
+
+| Estado | Significado |
+|---|---|
+| Listo para generar guía | Caja, cotización y opción elegida. La guía se genera en la etapa 6 (o a mano con "Generar guía", que ya preselecciona esta opción). |
+| Requiere revisión | Faltan datos o no hay opción válida; se explica el motivo. **No se cotiza** con datos poco confiables. |
+| Error, se reintentará | Envia falló (token, conexión); la cola reintenta. |
+| No aplica | No pagado, cancelado, sin productos físicos o ya tiene guía. |
+
+**Va a revisión** cuando: algún producto no tiene peso capturado (el peso por omisión **no** se toma como real), ninguna caja activa soporta el peso o no tiene "peso máximo" capturado, el C.P. no existe, no hay token o paqueterías, ninguna opción cumple los criterios, o la cotización trae advertencias.
+
+### Caja
+
+La más chica (largo × ancho × alto) entre las activas **con peso máximo capturado** cuyo máximo ≥ productos + caja vacía. Sin peso máximo no se puede saber si aguanta: se descarta (no se supone). Un paquete por pedido.
+
+### Criterios (Tienda en línea → Envia → Selección automática)
+
+| Ajuste | Por omisión | Descripción |
+|---|---|---|
+| Preparar al confirmarse el pago | Encendido | Además, `ENVIA_AUTO_PREPARE` en el `.env` (por omisión `true`; `false` en pruebas). |
+| Criterio | Menor precio | Menor precio · Menor tiempo (días según la fecha estimada de Envia o el mayor número de "1-2 días"; empate → precio) · Equilibrio (50 % precio + 50 % días, normalizados; empate → precio). |
+| No elegir entregas en sucursal | Encendido | Descarta servicios donde el **cliente** recoge ("Puerta a sucursal", "Door - Branch", "Domicilio - ocurre"). "Sucursal a puerta" sí se permite: la tienda lleva el paquete y llega al domicilio. |
+| Precio máximo por guía | — | Opciones más caras se descartan. |
+| Excluidos | — | `dhl` (toda la paquetería) o `paquetexpress:ground_do` (un servicio). |
+
+Siempre se descartan los servicios que **solo cotizan** (Envia no deja comprar la guía, código 1172).
+
+### Registro
+
+`envia_preparations.decision` guarda: peso de productos, cajas evaluadas (y por qué no sirvieron), caja, peso del paquete, criterio, candidatas con precio/días/puntuación, descartadas con su motivo, errores por paquetería y advertencias. El log `envia.preparation` registra pedido, estado, paquetería, servicio, precio y duración (sin datos del cliente).
+
+### En el panel
+
+- Recuadro **"Preparación de envío"** en el pedido (estado, opción elegida, paquete, motivos de revisión).
+- Botón **"Preparación"** / **"Preparar envío"**: muestra la decisión completa y permite **volver a preparar** (por ejemplo, después de capturar pesos).
+
+### Comandos
+
+```
+php artisan envia:preparar 12            # prepara (o repite) el pedido 12 ahora
+php artisan envia:preparar --pendientes  # encola pagados de 14 días sin preparar (programado cada 15 min)
+```
+
+## Pruebas
+
+`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, cola, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
+
+## Puntos de la documentación por confirmar en sandbox
+
+- Formato exacto del campo `label` al generar (URL o base64): no documentado. Se aceptan ambos si el resultado es un PDF; se confirma con la primera guía de prueba.
+- Campos de `GET /shipments` para reconocer una guía (nombres `consignee_*`, formato de `created_at`, si `tracking_number` viene arriba o en `packages`): se confirman con la primera verificación real.
+- Si el saldo de sandbox se cobra y cómo se recarga: la documentación se contradice.
+- Valor de `meta` al generar una guía (no documentado); hoy se acepta cualquiera distinto de `"error"` con `data`.

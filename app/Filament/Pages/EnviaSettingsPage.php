@@ -1,0 +1,281 @@
+<?php
+
+namespace App\Filament\Pages;
+
+use App\Exceptions\Shipping\EnviaException;
+use App\Filament\Support\StaffAccess;
+use App\Models\Shipping\EnviaSetting;
+use App\Services\Shipping\Envia\EnviaAddressResolver;
+use App\Services\Shipping\Envia\EnviaClient;
+use Filament\Actions\Action;
+use Filament\Forms;
+use Filament\Forms\Concerns\InteractsWithForms;
+use Filament\Forms\Contracts\HasForms;
+use Filament\Forms\Form;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\HtmlString;
+
+/**
+ * Configuración de Envia: remitente, paqueterías a cotizar y costo de
+ * manejo. El token y el ambiente (pruebas / real) van en el .env.
+ */
+class EnviaSettingsPage extends Page implements HasForms
+{
+    use InteractsWithForms;
+
+    protected static ?string $navigationIcon = 'heroicon-o-paper-airplane';
+
+    protected static ?string $navigationLabel = 'Envia';
+
+    protected static ?string $navigationGroup = 'Tienda en línea';
+
+    protected static ?int $navigationSort = 5;
+
+    protected static ?string $title = 'Envia (paqueterías)';
+
+    protected static ?string $slug = 'envia';
+
+    protected static string $view = 'filament.pages.shipping-settings';
+
+    public ?array $data = [];
+
+    public static function canAccess(): bool
+    {
+        return StaffAccess::any('settings');
+    }
+
+    public function mount(): void
+    {
+        $setting = EnviaSetting::query()->firstOrNew();
+
+        $this->form->fill($setting->toArray() + [
+            'carriers' => [],
+            'package_content' => 'Productos para detallado automotriz',
+            'handling_cost' => 0,
+            'auto_prepare' => true,
+            'selection_strategy' => 'cheapest',
+            'excluded_services' => [],
+            'exclude_branch_delivery' => true,
+        ]);
+    }
+
+    public function form(Form $form): Form
+    {
+        return $form
+            ->statePath('data')
+            ->schema([
+                Forms\Components\Section::make('Conexión')
+                    ->schema([
+                        Forms\Components\Placeholder::make('status')
+                            ->hiddenLabel()
+                            ->content(fn () => $this->statusHtml()),
+                    ]),
+
+                Forms\Components\Section::make('Paqueterías')
+                    ->description('Se cotizan todas al mismo tiempo. Usa el identificador de Envia (p. ej. fedex, dhl, estafeta).')
+                    ->columns(2)
+                    ->schema([
+                        Forms\Components\TagsInput::make('carriers')
+                            ->label('Paqueterías a cotizar')
+                            ->placeholder('Escribe y presiona Enter')
+                            ->suggestions(fn () => $this->carrierSuggestions())
+                            ->splitKeys(['Tab', ','])
+                            ->nestedRecursiveRules(['regex:/^[a-z0-9_-]+$/i'])
+                            ->columnSpanFull(),
+                        Forms\Components\TextInput::make('package_content')
+                            ->label('Contenido del paquete')
+                            ->helperText('Descripción que se declara a la paquetería.')
+                            ->required()
+                            ->maxLength(100),
+                        Forms\Components\TextInput::make('handling_cost')
+                            ->label('Costo de manejo por envío')
+                            ->helperText('Caja, relleno, cinta, tiempo… Se suma al precio de Envia para compararlo con lo que pagó el cliente.')
+                            ->numeric()
+                            ->minValue(0)
+                            ->prefix('$')
+                            ->required(),
+                    ]),
+
+                Forms\Components\Section::make('Selección automática')
+                    ->description('Al confirmarse el pago se elige la caja, se cotiza y se escoge la paquetería con estos criterios. No compra guías.')
+                    ->columns(2)
+                    ->schema([
+                        Forms\Components\Toggle::make('auto_prepare')
+                            ->label('Preparar el envío al confirmarse el pago')
+                            ->helperText('Si hay productos sin peso, ninguna caja sirve o algo no cuadra, el pedido queda en "Requiere revisión".')
+                            ->inline(false),
+                        Forms\Components\Select::make('selection_strategy')
+                            ->label('Criterio')
+                            ->options(EnviaSetting::STRATEGIES)
+                            ->required(),
+                        Forms\Components\Toggle::make('exclude_branch_delivery')
+                            ->label('No elegir entregas en sucursal')
+                            ->helperText('Descarta servicios donde el cliente recoge en sucursal ("ocurre").')
+                            ->inline(false),
+                        Forms\Components\TextInput::make('max_label_price')
+                            ->label('Precio máximo por guía')
+                            ->helperText('Opcional. Opciones más caras se descartan.')
+                            ->numeric()
+                            ->minValue(0)
+                            ->prefix('$'),
+                        Forms\Components\TagsInput::make('excluded_services')
+                            ->label('Paqueterías o servicios excluidos')
+                            ->helperText('Paquetería completa (dhl) o un servicio (paquetexpress:ground_do). Las que solo cotizan se excluyen solas.')
+                            ->placeholder('Escribe y presiona Enter')
+                            ->splitKeys(['Tab', ','])
+                            ->nestedRecursiveRules(['regex:/^[A-Za-z0-9_-]+(:[A-Za-z0-9_.-]+)?$/'])
+                            ->columnSpanFull(),
+                    ]),
+
+                Forms\Components\Section::make('Remitente')
+                    ->description('Desde donde salen los paquetes. Para cotizar basta el código postal; para generar guías se necesitan todos los datos marcados.')
+                    ->columns(2)
+                    ->schema([
+                        Forms\Components\TextInput::make('sender_name')->label('Nombre de contacto')->maxLength(100),
+                        Forms\Components\TextInput::make('sender_company')->label('Empresa')->maxLength(100),
+                        Forms\Components\TextInput::make('sender_phone')->label('Teléfono')->tel()->maxLength(30),
+                        Forms\Components\TextInput::make('sender_email')->label('Correo')->email()->maxLength(150),
+                        Forms\Components\TextInput::make('sender_street')->label('Calle')->maxLength(150),
+                        Forms\Components\TextInput::make('sender_number')->label('Número')->maxLength(30),
+                        Forms\Components\TextInput::make('sender_district')->label('Colonia')->maxLength(150),
+                        Forms\Components\TextInput::make('sender_postcode')
+                            ->label('Código postal')
+                            ->helperText('Si lo dejas vacío se usa el C.P. de "Ajustes de envío".')
+                            ->regex('/^\d{5}$/'),
+                        Forms\Components\TextInput::make('sender_city')
+                            ->label('Ciudad')
+                            ->helperText('Vacío: se llena solo con el código postal al guardar.')
+                            ->maxLength(150),
+                        Forms\Components\TextInput::make('sender_state')
+                            ->label('Estado (clave)')
+                            ->helperText('Clave de 2 o 3 letras que usa Envia (p. ej. JA). Vacío: se llena solo con el código postal.')
+                            ->regex('/^[A-Za-z]{2,3}$/')
+                            ->maxLength(3),
+                        Forms\Components\TextInput::make('sender_reference')
+                            ->label('Referencias')
+                            ->maxLength(255)
+                            ->columnSpanFull(),
+                    ]),
+            ]);
+    }
+
+    protected function getFormActions(): array
+    {
+        return [
+            Action::make('save')->label('Guardar cambios')->submit('save'),
+        ];
+    }
+
+    public function save(): void
+    {
+        $data = $this->form->getState();
+
+        // Identificador oficial de Envia (distingue mayúsculas): "ampm" → "amPm".
+        $official = collect($this->carrierSuggestions())->keyBy(fn (string $name) => strtolower($name));
+        $data['carriers'] = collect($data['carriers'] ?? [])
+            ->map(fn ($carrier) => trim((string) $carrier))
+            ->filter()
+            ->map(fn (string $carrier) => $official[strtolower($carrier)] ?? $carrier)
+            ->unique(fn (string $carrier) => strtolower($carrier))
+            ->values()
+            ->all();
+        $data['excluded_services'] = collect($data['excluded_services'] ?? [])
+            ->map(fn ($service) => strtolower(trim((string) $service)))
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+        $data['max_label_price'] = filled($data['max_label_price'] ?? null) ? $data['max_label_price'] : null;
+        $data['sender_state'] = filled($data['sender_state'] ?? null) ? strtoupper($data['sender_state']) : null;
+
+        $warning = null;
+
+        // Ciudad y estado oficiales del C.P. (solo si no se capturaron).
+        if (filled($data['sender_postcode'] ?? null) && (blank($data['sender_city'] ?? null) || blank($data['sender_state']))) {
+            try {
+                $place = app(EnviaAddressResolver::class)->place($data['sender_postcode']);
+
+                if ($place) {
+                    $data['sender_city'] = filled($data['sender_city'] ?? null) ? $data['sender_city'] : $place['city'];
+                    $data['sender_state'] = $data['sender_state'] ?: $place['state'];
+                } else {
+                    $warning = 'Envia no reconoce el código postal del remitente; revisa el dato.';
+                }
+            } catch (EnviaException $exception) {
+                $warning = 'No se pudo completar ciudad y estado: '.$exception->getMessage();
+            }
+        }
+
+        EnviaSetting::query()->firstOrNew()->fill($data)->save();
+
+        $this->form->fill($data);
+
+        Notification::make()->title('Configuración de Envia guardada')->success()->send();
+
+        if ($warning) {
+            Notification::make()->title($warning)->warning()->send();
+        }
+    }
+
+    private function statusHtml(): HtmlString
+    {
+        $envia = app(EnviaClient::class);
+
+        $line = fn (string $text, bool $ok) => '<div style="display:flex;gap:.5rem;align-items:baseline;margin:.15rem 0">'
+            .'<span style="font-weight:700;color:'.($ok ? '#16a34a' : '#d97706').'">'.($ok ? '✓' : '!').'</span>'
+            .'<span>'.e($text).'</span></div>';
+
+        $missing = EnviaSetting::current()->missingSenderFields();
+
+        return new HtmlString(implode('', [
+            $line($envia->isConfigured() ? 'Token configurado en el servidor.' : 'Falta el token (ENVIA_TOKEN en el .env). Sin él no se puede cotizar.', $envia->isConfigured()),
+            $line($envia->isSandbox() ? 'Ambiente de PRUEBAS (sandbox): los precios no son reales.' : 'Ambiente REAL.', true),
+            $line(config('envia.labels_enabled') ? 'Generación de guías habilitada.' : 'Generación de guías deshabilitada (solo cotizaciones).', true),
+            $line($missing ? 'Faltan datos del remitente para generar guías: '.implode(', ', $missing).'.' : 'Datos del remitente completos.', ! $missing),
+            $line('Servicios que solo cotizan (no se ofrecen al generar guía): '
+                .implode(', ', array_unique([...EnviaSetting::DOCUMENTED_QUOTE_ONLY, ...(EnviaSetting::current()->quote_only_services ?? [])]))
+                .'. Se agregan solos cuando Envia rechaza un servicio con el código 1172.', true),
+        ]));
+    }
+
+    /**
+     * Identificadores de paqueterías de Envia para autocompletar. Sin
+     * token o si Envia falla, simplemente no hay sugerencias.
+     *
+     * @return string[]
+     */
+    private function carrierSuggestions(): array
+    {
+        $envia = app(EnviaClient::class);
+
+        if (! $envia->isConfigured()) {
+            return [];
+        }
+
+        $key = 'envia.carriers.'.config('envia.country').'.'.($envia->isSandbox() ? 'test' : 'prod');
+
+        if ($cached = Cache::get($key)) {
+            return $cached;
+        }
+
+        try {
+            $names = collect($envia->carriers())
+                ->pluck('name')
+                ->filter(fn ($name) => is_string($name) && $name !== '')
+                ->unique(fn (string $name) => strtolower($name))
+                ->sort()
+                ->values()
+                ->all();
+        } catch (EnviaException) {
+            return [];
+        }
+
+        if ($names) {
+            Cache::put($key, $names, now()->addDay());
+        }
+
+        return $names;
+    }
+}

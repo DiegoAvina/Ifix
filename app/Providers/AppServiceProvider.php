@@ -43,9 +43,11 @@ class AppServiceProvider extends ServiceProvider
                 LegalPageResource::class,
                 \App\Filament\Resources\ShippingZoneResource::class,
                 \App\Filament\Resources\ShippingExtendedPostcodeResource::class,
+                \App\Filament\Resources\ShippingBoxResource::class,
             ])
             ->pages([
                 \App\Filament\Pages\ShippingSettingsPage::class,
+                \App\Filament\Pages\EnviaSettingsPage::class,
                 \App\Filament\Pages\AboutPageSettings::class,
             ])
             // Marca IFIX en lugar de la de Lunar (licencia MIT: se permite).
@@ -78,6 +80,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Etapa 5 de Envia: preparar el envío al confirmarse el pago (en cola).
+        \Lunar\Models\Order::observe(\App\Observers\OrderShippingObserver::class);
+
         $this->app->singleton(TelemetryServiceInterface::class, SafeTelemetryService::class);
 
         $this->app->make(ShippingModifiers::class)

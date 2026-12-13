@@ -273,3 +273,6 @@ Route::post('/payments/mercadopago/webhook', [PaymentWebhookController::class, '
 
 
 require __DIR__.'/auth.php';
+// Etiqueta PDF de una guía de Envia (solo personal del panel; ver el controlador).
+Route::get('/lunar/envia/guias/{shipment}/etiqueta', \App\Http\Controllers\Admin\EnviaLabelController::class)
+    ->name('admin.envia.label');

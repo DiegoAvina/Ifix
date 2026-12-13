@@ -1,0 +1,113 @@
+@php
+    /** @var \App\Models\Shipping\EnviaPreparation|null $preparation */
+    $money = fn ($value) => '$'.number_format((float) $value, 2);
+    $kg = fn ($value) => (rtrim(rtrim(number_format((float) $value, 3, '.', ''), '0'), '.') ?: '0').' kg';
+    $cell = 'padding:.4rem .6rem;border-bottom:1px solid rgba(127,127,127,.2);text-align:left;vertical-align:top';
+    $decision = $preparation?->decision ?? [];
+@endphp
+
+@if (! $preparation)
+    <div style="opacity:.75">Este pedido todavía no se ha preparado. "Preparar ahora" elige la caja, cotiza y escoge la paquetería (no compra la guía).</div>
+@else
+    <div style="display:flex;flex-direction:column;gap:1rem;font-size:.875rem">
+        <div style="display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;align-items:center">
+            <x-filament::badge :color="$preparation->statusColor()">{{ $preparation->statusLabel() }}</x-filament::badge>
+            @if ($preparation->strategy)
+                <span><span style="opacity:.6">Criterio</span> {{ $strategies[$preparation->strategy] ?? $preparation->strategy }}</span>
+            @endif
+            <span><span style="opacity:.6">Actualizada</span> {{ $preparation->updated_at?->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</span>
+            <span><span style="opacity:.6">Ejecuciones</span> {{ $preparation->runs }}</span>
+        </div>
+
+        @if ($preparation->review_reasons)
+            <div style="padding:.5rem .75rem;border-radius:.5rem;background:rgba(245,158,11,.12);color:#b45309">
+                <strong>Requiere revisión:</strong>
+                <ul style="margin:.25rem 0 0;padding-left:1.25rem;list-style:disc">
+                    @foreach ($preparation->review_reasons as $reason)
+                        <li>{{ $reason }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
+        @if ($preparation->error_message)
+            <div style="padding:.5rem .75rem;border-radius:.5rem;background:rgba(220,38,38,.1);color:#b91c1c">{{ $preparation->error_message }}</div>
+        @endif
+
+        @if ($option = $preparation->selected_option)
+            <div style="padding:.75rem;border-radius:.5rem;border:1px solid rgba(22,163,74,.4)">
+                <strong>Elegida:</strong> {{ $option['carrierDescription'] }} · {{ $option['serviceDescription'] }} ·
+                {{ $money($option['totalPrice']) }} {{ $option['currency'] }}
+                @if ($option['deliveryEstimate'] ?? null) · {{ $option['deliveryEstimate'] }} @endif
+            </div>
+        @endif
+
+        <div style="display:flex;flex-wrap:wrap;gap:.25rem 1.25rem">
+            @isset($decision['products_kg'])<span><span style="opacity:.6">Productos</span> {{ $kg($decision['products_kg']) }}</span>@endisset
+            @isset($decision['box'])<span><span style="opacity:.6">Caja</span> {{ $decision['box'] }}</span>@endisset
+            @isset($decision['package_kg'])<span><span style="opacity:.6">Paquete</span> {{ $kg($decision['package_kg']) }}</span>@endisset
+            @if ($preparation->envia_quote_id)<span><span style="opacity:.6">Cotización</span> #{{ $preparation->envia_quote_id }}</span>@endif
+        </div>
+
+        @if ($decision['boxes'] ?? [])
+            <div>
+                <div style="font-weight:600;margin-bottom:.25rem">Cajas evaluadas</div>
+                <ul style="margin:0;padding-left:1.25rem;list-style:disc">
+                    @foreach ($decision['boxes'] as $box)
+                        <li>{{ $box['box'] }} — {{ $box['fits'] ? 'sirve' : 'no sirve: '.$box['why'] }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
+        @if (($decision['candidates'] ?? []) || ($decision['excluded'] ?? []))
+            <div style="overflow-x:auto">
+                <table style="width:100%;border-collapse:collapse">
+                    <thead>
+                        <tr style="opacity:.7">
+                            <th style="{{ $cell }}">#</th>
+                            <th style="{{ $cell }}">Paquetería · servicio</th>
+                            <th style="{{ $cell }}">Precio</th>
+                            <th style="{{ $cell }}">Días</th>
+                            <th style="{{ $cell }}">Puntuación</th>
+                            <th style="{{ $cell }}">Resultado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($decision['candidates'] ?? [] as $position => $c)
+                            <tr>
+                                <td style="{{ $cell }}">{{ $position + 1 }}</td>
+                                <td style="{{ $cell }}">{{ $c['carrier'] }} · {{ $c['service'] }}</td>
+                                <td style="{{ $cell }}">{{ $money($c['price']) }}</td>
+                                <td style="{{ $cell }}">{{ $c['days'] ?? '—' }}</td>
+                                <td style="{{ $cell }}">{{ $c['score'] }}</td>
+                                <td style="{{ $cell }};{{ $position === 0 ? 'color:#16a34a;font-weight:600' : '' }}">{{ $position === 0 ? 'Elegida' : 'Candidata' }}</td>
+                            </tr>
+                        @endforeach
+                        @foreach ($decision['excluded'] ?? [] as $c)
+                            <tr style="opacity:.65">
+                                <td style="{{ $cell }}">—</td>
+                                <td style="{{ $cell }}">{{ $c['carrier'] }} · {{ $c['service'] }}</td>
+                                <td style="{{ $cell }}">{{ $money($c['price']) }}</td>
+                                <td style="{{ $cell }}">{{ $c['days'] ?? '—' }}</td>
+                                <td style="{{ $cell }}">—</td>
+                                <td style="{{ $cell }}">Descartada: {{ $c['why'] }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
+
+        @if ($decision['carrier_errors'] ?? [])
+            <div>
+                <div style="font-weight:600;margin-bottom:.25rem">Paqueterías sin precio</div>
+                <ul style="margin:0;padding-left:1.25rem;list-style:disc">
+                    @foreach ($decision['carrier_errors'] as $carrier => $error)
+                        <li><strong>{{ $carrier }}</strong>: {{ $error }}</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+    </div>
+@endif

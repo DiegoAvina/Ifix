@@ -14,6 +14,10 @@ Schedule::command('orders:expire-unpaid')->hourly()->withoutOverlapping();
 // Respaldo del webhook de Mercado Pago (ver ReconcileMercadoPagoPayments).
 Schedule::command('payments:mercadopago:reconcile')->everyFiveMinutes()->withoutOverlapping();
 
+// Respaldo de la preparación de envíos con Envia (etapa 5): encola los
+// pedidos pagados que no se prepararon. No compra guías.
+Schedule::command('envia:preparar --pendientes')->everyFifteenMinutes()->withoutOverlapping();
+
 // Correos en cola (pago recibido, pedido nuevo al personal, enviado…). Así
 // basta con el cron del scheduler (o `schedule:work`): no hace falta dejar
 // un `queue:work` corriendo aparte. Si ese worker existe, no estorba.

@@ -27,6 +27,12 @@
         <env name="DB_DATABASE" value=":memory:"/>
         <env name="DB_URL" value=""/>
         <env name="MAIL_MAILER" value="array"/>
+        <!-- Envia: las pruebas nunca hablan con la API real (Http::fake) ni generan guías. -->
+        <env name="ENVIA_TOKEN" value=""/>
+        <env name="ENVIA_BASE_URL" value="https://api-test.envia.com"/>
+        <env name="ENVIA_QUERIES_URL" value="https://queries.test.envia.com"/>
+        <env name="ENVIA_LABELS_ENABLED" value="false"/>
+        <env name="ENVIA_AUTO_PREPARE" value="false"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>

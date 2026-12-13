@@ -19,12 +19,26 @@ class CartWeightCalculator
         $default = (float) ShippingSetting::current()->default_item_weight_kg;
 
         return (float) $cart->lines->sum(function ($line) use ($default) {
-            $variant = $line->purchasable;
-            $value = (float) ($variant?->weight_value ?? 0);
-            $unit = strtolower((string) ($variant?->weight_unit ?: 'kg'));
-            $kg = $value > 0 ? $value * (self::TO_KG[$unit] ?? 1) : $default;
+            $kg = self::variantKg($line->purchasable) ?? $default;
 
             return $kg * (int) $line->quantity;
         });
+    }
+
+    /**
+     * Peso capturado de una variante, en kg. Null si no tiene peso.
+     * Lo usan el carrito (tarifas del checkout) y las cotizaciones de Envia.
+     */
+    public static function variantKg(mixed $variant): ?float
+    {
+        $value = (float) ($variant?->weight_value ?? 0);
+
+        if ($value <= 0) {
+            return null;
+        }
+
+        $unit = strtolower((string) ($variant?->weight_unit ?: 'kg'));
+
+        return $value * (self::TO_KG[$unit] ?? 1);
     }
 }
