@@ -243,7 +243,7 @@ class EnviaShipmentReportTest extends TestCase
         $this->shipment(79, 1, attributes: ['status' => EnviaShipment::AMBIGUOUS, 'active_order_id' => null]);
 
         Livewire::test(ShipmentSummary::class, ['tableFilters' => ['environment' => ['value' => 'real'], 'state' => ['value' => 'generated']]])
-            ->assertSee('Guías generadas')
+            ->assertSee('Guías compradas')
             ->assertSee('$149.08')
             ->assertSee('−$45.72')
             ->assertDontSee('999')
@@ -298,7 +298,7 @@ class EnviaShipmentReportTest extends TestCase
         $this->withHeaders(['X-Livewire' => '1'])->postJson('/livewire/update', [
             '_token' => csrf_token(),
             'components' => [['snapshot' => html_entity_decode($snapshot[1]), 'updates' => [], 'calls' => [['path' => '', 'method' => '__lazyLoad', 'params' => [html_entity_decode($lazy[1] ?? '')]]]]],
-        ])->assertOk()->assertSee('Margen total');
+        ])->assertOk()->assertSee('Pagado a Envia');
     }
 
     public function test_the_page_is_read_only(): void

@@ -68,12 +68,8 @@ class EnviaLabelService
             $blockers[] = 'Falta el token de Envia (ENVIA_TOKEN en el .env).';
         }
 
-        if (! config('envia.labels_enabled')) {
-            $blockers[] = 'La generación de guías está desactivada (ENVIA_LABELS_ENABLED=false).';
-        }
-
-        if (! $this->envia->isSandbox()) {
-            $blockers[] = 'Por ahora las guías solo se generan en el ambiente de pruebas (sandbox).';
+        if (! $this->envia->labelsAllowed()) {
+            $blockers[] = EnviaClient::LABELS_OFF_MESSAGE;
         }
 
         if ($missing = EnviaSetting::current()->missingSenderFields()) {
@@ -272,9 +268,7 @@ class EnviaLabelService
         }
 
         if (! $this->envia->labelsAllowed()) {
-            throw new InvalidArgumentException(config('envia.labels_enabled')
-                ? 'Por ahora las guías solo se generan en el ambiente de pruebas de Envia (sandbox).'
-                : 'La generación de guías está desactivada (ENVIA_LABELS_ENABLED=false).');
+            throw new InvalidArgumentException(EnviaClient::LABELS_OFF_MESSAGE);
         }
 
         if ($active = $this->activeShipment($order)) {

@@ -34,6 +34,9 @@
                 @foreach ($quote->warnings ?? [] as $warning)
                     <div style="padding:.5rem .75rem;border-radius:.5rem;background:rgba(245,158,11,.12);color:#b45309">⚠ {{ $warning }}</div>
                 @endforeach
+                @if ($loop->first)
+                    @include('filament.envia.fix-links', ['links' => $links ?? []])
+                @endif
 
                 @if (($quote->destination['captured_city'] ?? '') !== '' && mb_strtolower($quote->destination['captured_city']) !== mb_strtolower($quote->destination['city'] ?? ''))
                     <div style="font-size:.875rem;opacity:.75">
@@ -41,9 +44,22 @@
                     </div>
                 @endif
 
+                @php($cheapest = collect($quote->options ?? [])->reject(fn ($o) => $o['quoteOnly'] ?? false)->sortBy('totalPrice')->first())
+                @if ($cheapest)
+                    @php($cheapMargin = $quote->margin($cheapest))
+                    <div style="padding:.6rem .85rem;border-radius:.5rem;background:rgba(127,127,127,.08);font-size:.9rem">
+                        La más barata es <strong>{{ $cheapest['carrierDescription'] }} · {{ $cheapest['serviceDescription'] }}</strong>
+                        por <strong>{{ $money($quote->realCost($cheapest)) }}</strong>@if ($cheapest['deliveryEstimate'] ?? null) ({{ $cheapest['deliveryEstimate'] }})@endif.
+                        El cliente pagó {{ $money($quote->customer_paid) }} de envío:
+                        <strong style="color:{{ $cheapMargin >= 0 ? '#16a34a' : '#dc2626' }}">
+                            {{ $cheapMargin >= 0 ? 'sobran '.$money($cheapMargin) : 'la tienda pone '.$money(abs($cheapMargin)) }}
+                        </strong>.
+                    </div>
+                @endif
+
                 @php($productsKg = (float) ($quote->products_weight_kg ?? 0))
                 @php($boxKg = (float) ($quote->box['weight_kg'] ?? 0))
-                <div style="display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;font-size:.875rem">
+                <div style="display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;font-size:.8125rem;opacity:.85">
                     <span><span style="opacity:.6">Productos</span> {{ $kg($productsKg) }}</span>
                     <span><span style="opacity:.6">Caja vacía</span> {{ $kg($boxKg) }}</span>
                     <span><span style="opacity:.6">Calculado</span> {{ $kg($productsKg + $boxKg) }}</span>
@@ -65,7 +81,7 @@
                                     <th style="{{ $num }}">Manejo</th>
                                     <th style="{{ $num }}">Costo total</th>
                                     <th style="{{ $num }}">Cliente pagó</th>
-                                    <th style="{{ $num }}">Diferencia</th>
+                                    <th style="{{ $num }}">Ganas / pierdes</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -114,7 +130,8 @@
                         </table>
                     </div>
                     <div style="font-size:.8rem;opacity:.6">
-                        Diferencia = lo que pagó el cliente de envío − (precio de Envia + costo de manejo). Negativo: la tienda pone la diferencia.
+                        "Ganas / pierdes" = lo que pagó el cliente de envío − costo total (precio de Envia + manejo). En rojo: la tienda pone la diferencia.
+                        Para comprar una, usa "Comprar guía".
                     </div>
                 @else
                     <div style="opacity:.75">Ninguna paquetería devolvió precio para este paquete.</div>

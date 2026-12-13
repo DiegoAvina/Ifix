@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Exceptions\Shipping\EnviaException;
+use App\Models\Shipping\EnviaSetting;
 use App\Services\Shipping\Envia\EnviaClient;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -35,7 +36,6 @@ class EnviaClientTest extends TestCase
             'envia.base_url' => 'https://api-test.envia.com',
             'envia.queries_url' => 'https://queries.test.envia.com',
             'envia.geocodes_url' => 'https://geocodes.envia.com',
-            'envia.labels_enabled' => false,
         ]);
     }
 
@@ -150,7 +150,7 @@ class EnviaClientTest extends TestCase
 
     public function test_label_timeout_is_ambiguous_and_never_retried(): void
     {
-        config(['envia.labels_enabled' => true]);
+        EnviaSetting::switchLabels(true, null);
         Http::fake(['*' => Http::failedConnection()]);
 
         $e = $this->expectEnvia(fn () => $this->client()->generate([]), EnviaException::TIMEOUT);
@@ -162,7 +162,7 @@ class EnviaClientTest extends TestCase
 
     public function test_label_html_error_page_is_ambiguous_and_never_retried(): void
     {
-        config(['envia.labels_enabled' => true]);
+        EnviaSetting::switchLabels(true, null);
         Http::fake(['*' => Http::response('<html>Bad gateway</html>', 502, ['Content-Type' => 'text/html'])]);
 
         $e = $this->expectEnvia(fn () => $this->client()->generate([]), EnviaException::SERVER);
@@ -173,7 +173,7 @@ class EnviaClientTest extends TestCase
 
     public function test_label_business_error_is_not_ambiguous(): void
     {
-        config(['envia.labels_enabled' => true]);
+        EnviaSetting::switchLabels(true, null);
         Http::fake(['*' => Http::response(['meta' => 'error', 'error' => ['code' => 1110, 'description' => 'Saldo insuficiente']])]);
 
         $e = $this->expectEnvia(fn () => $this->client()->generate([]), EnviaException::API);

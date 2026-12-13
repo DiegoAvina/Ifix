@@ -150,7 +150,7 @@ class OrderPackageWeight
 
         if (($weight['estimated'] ?? []) !== []) {
             $warnings[] = sprintf(
-                'Peso estimado, no verificado: %s. Pésalos y marca su peso como verificado (config/product_weights.php).',
+                'Peso estimado, no verificado: %s. Pésalos y márcalos como verificados en Producto → Envío.',
                 collect($weight['estimated'])
                     ->map(fn (array $item) => self::name($item).' ['.ProductWeightCatalog::label($item['status']).']')
                     ->implode(', '),

@@ -12,18 +12,23 @@ use App\Models\User;
 use App\Services\Shipping\Envia\EnviaClient;
 use App\Services\Shipping\Envia\EnviaRateService;
 use App\Services\Shipping\Envia\OrderPackageWeight;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
 use InvalidArgumentException;
+use Livewire\Livewire;
+use Lunar\Admin\Filament\Resources\OrderResource;
 use Lunar\Admin\Filament\Resources\OrderResource\Pages\ManageOrder;
 use Lunar\Admin\Models\Staff;
+use Lunar\DataTypes\ShippingOption;
+use Lunar\Models\Country;
 use Lunar\Models\Order;
 use Lunar\Models\OrderAddress;
 use Lunar\Models\OrderLine;
 use Lunar\Models\ProductVariant;
-use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -51,11 +56,10 @@ class EnviaQuoteTest extends TestCase
             'envia.base_url' => 'https://api-test.envia.com',
             'envia.queries_url' => 'https://queries.test.envia.com',
             'envia.geocodes_url' => 'https://geocodes.envia.com',
-            'envia.labels_enabled' => false,
         ]);
 
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         [$this->weighted, $this->unweighted] = ProductVariant::query()->take(2)->get()->all();
         $this->weighted->update(['weight_value' => 500, 'weight_unit' => 'g']);
@@ -95,7 +99,7 @@ class EnviaQuoteTest extends TestCase
 
         OrderLine::factory()->create([
             'order_id' => $order->id,
-            'purchasable_type' => \Lunar\DataTypes\ShippingOption::class,
+            'purchasable_type' => ShippingOption::class,
             'purchasable_id' => 1,
             'type' => 'shipping',
             'description' => 'Envío estándar',
@@ -108,7 +112,7 @@ class EnviaQuoteTest extends TestCase
             'type' => 'shipping',
             'postcode' => '44720',
             'city' => 'Mexico',
-            'country_id' => (\Lunar\Models\Country::query()->first() ?? \Lunar\Models\Country::factory()->create())->id,
+            'country_id' => (Country::query()->first() ?? Country::factory()->create())->id,
         ]);
 
         return $order->fresh();
@@ -571,7 +575,7 @@ class EnviaQuoteTest extends TestCase
 
         // Sin permiso de pedidos ni siquiera se abre el detalle.
         $this->actingAs($this->staff(admin: false), 'staff');
-        $this->get(\Lunar\Admin\Filament\Resources\OrderResource::getUrl('order', ['record' => $order]))->assertForbidden();
+        $this->get(OrderResource::getUrl('order', ['record' => $order]))->assertForbidden();
 
         $this->actingAs($this->staff(), 'staff');
         $order->shippingAddress->delete();

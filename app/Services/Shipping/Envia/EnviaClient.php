@@ -3,6 +3,7 @@
 namespace App\Services\Shipping\Envia;
 
 use App\Exceptions\Shipping\EnviaException;
+use App\Models\Shipping\EnviaSetting;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Pool;
@@ -470,29 +471,24 @@ class EnviaClient
 
     private function ensureLabelsEnabled(): void
     {
-        if (! config('envia.labels_enabled')) {
+        if (! $this->labelsAllowed()) {
             throw new EnviaException(
-                'La generación y cancelación de guías está desactivada (ENVIA_LABELS_ENABLED=false).',
+                self::LABELS_OFF_MESSAGE,
                 EnviaException::LABELS_DISABLED,
-            );
-        }
-
-        // Etapa 4: solo pruebas. Comprar guías reales se habilita en una etapa posterior.
-        if (! $this->isSandbox()) {
-            throw new EnviaException(
-                'Por ahora las guías solo se generan en el ambiente de pruebas de Envia (sandbox).',
-                EnviaException::PRODUCTION_BLOCKED,
             );
         }
     }
 
+    public const LABELS_OFF_MESSAGE = 'La compra de guías está apagada. Enciéndela en Tienda en línea → Envia → Compra de guías.';
+
     /**
-     * true si se pueden comprar guías en este ambiente (interruptor
-     * encendido y sandbox). No revisa el token.
+     * true si el interruptor del panel "Permitir comprar guías" está
+     * encendido (Tienda en línea → Envia). Con el token real, las guías son
+     * reales y se cobran del saldo. No revisa el token.
      */
     public function labelsAllowed(): bool
     {
-        return config('envia.labels_enabled') && $this->isSandbox();
+        return (bool) EnviaSetting::current()->labels_enabled;
     }
 
     /**

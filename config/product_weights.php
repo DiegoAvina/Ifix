@@ -24,8 +24,9 @@
 | verificada, la preparación de Envia la marca como "peso estimado" y el
 | pedido queda en revisión: una estimación nunca deja un pedido "listo" ni
 | habilita la generación automática de guías. El comando nunca cambia el
-| estado: al pesar y medir un producto, cambia aquí sus valores y pon
-| 'verificado' a mano.
+| estado: al pesar y medir un producto, captura los datos reales en el
+| panel (Producto → Envío) y usa "Marcar peso y medidas como verificados";
+| también se puede cambiar aquí y poner 'verificado' a mano.
 |
 | Estimaciones del 13/12/2026 a partir del título y la foto de cada
 | producto (sin báscula: ±5–10 % en botellas, ±30 % en clay bar, guante y

@@ -118,7 +118,7 @@ class EnviaShipmentResource extends Resource
                     ->state(fn (EnviaShipment $record) => $money($row($record)['charged']))
                     ->alignEnd(),
                 Tables\Columns\TextColumn::make('total_price')
-                    ->label('Costo Envia')
+                    ->label('Pagado a Envia')
                     ->state(fn (EnviaShipment $record) => $money($row($record)['envia']))
                     ->description(fn (EnviaShipment $record) => $row($record)['envia_estimated'] ? 'cotizado' : null)
                     ->alignEnd()
@@ -129,11 +129,11 @@ class EnviaShipmentResource extends Resource
                     ->alignEnd()
                     ->toggleable(isToggledHiddenByDefault: true),
                 Tables\Columns\TextColumn::make('real_cost')
-                    ->label('Costo real')
+                    ->label('Costo total')
                     ->state(fn (EnviaShipment $record) => $money($row($record)['real_cost']))
                     ->alignEnd(),
                 Tables\Columns\TextColumn::make('margin')
-                    ->label('Margen')
+                    ->label('Ganas / pierdes')
                     ->state(fn (EnviaShipment $record) => $money($row($record)['margin']))
                     ->color(fn (EnviaShipment $record) => match (true) {
                         $row($record)['margin'] === null => null,
@@ -187,7 +187,7 @@ class EnviaShipmentResource extends Resource
             ->bulkActions([]);
     }
 
-    private static function trackingQuery(Builder $query, ?string $group): Builder
+    public static function trackingQuery(Builder $query, ?string $group): Builder
     {
         if (! $group) {
             return $query;

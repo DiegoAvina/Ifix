@@ -51,7 +51,6 @@ class EnviaTestQuoteTest extends TestCase
             'envia.base_url' => 'https://api-test.envia.com',
             'envia.queries_url' => 'https://queries.test.envia.com',
             'envia.geocodes_url' => 'https://geocodes.envia.com',
-            'envia.labels_enabled' => true,
             'envia.auto_prepare' => false,
         ]);
 
@@ -71,6 +70,7 @@ class EnviaTestQuoteTest extends TestCase
 
         EnviaSetting::query()->create([
             'carriers' => ['dhl', 'estafeta', 'paquetexpress'],
+            'labels_enabled' => true,
             'handling_cost' => 20,
             'sender_postcode' => '44100',
             'sender_name' => 'IFIX', 'sender_phone' => '3312345678', 'sender_street' => 'Calle 1', 'sender_number' => '10', 'sender_district' => 'Centro',

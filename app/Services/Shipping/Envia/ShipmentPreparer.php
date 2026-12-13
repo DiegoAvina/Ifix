@@ -163,7 +163,7 @@ class ShipmentPreparer
         $verify = $weight['estimated'] === [] ? [] : [
             'Pesos y medidas estimados, no verificados: '
             .collect($weight['estimated'])->map(fn ($item) => ($item['quantity'] > 1 ? "{$item['name']} (×{$item['quantity']})" : $item['name']).' ['.ProductWeightCatalog::label($item['status']).']')->implode(', ')
-            .'. Pésalos y mídelos y márcalos como verificados (config/product_weights.php). Mientras tanto se puede probar con: php artisan envia:cotizar-prueba.',
+            .'. Pésalos, mídelos y márcalos como verificados en Producto → Envío. Mientras tanto se puede probar con: php artisan envia:cotizar-prueba.',
         ];
 
         // Sin caja real: con datos estimados es parte de la verificación física

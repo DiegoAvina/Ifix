@@ -98,7 +98,7 @@
 
             @if ($shipment->events)
                 <div style="margin-top:.75rem;font-size:.8125rem">
-                    <div style="font-weight:600;margin-bottom:.25rem">Operaciones</div>
+                    <details><summary style="cursor:pointer;font-weight:600;margin-bottom:.25rem">Bitácora de la compra (quién hizo qué)</summary>
                     <ol style="margin:0;padding-left:1.25rem;list-style:decimal;display:flex;flex-direction:column;gap:.15rem">
                         @foreach ($shipment->events as $event)
                             <li>
@@ -108,6 +108,7 @@
                             </li>
                         @endforeach
                     </ol>
+                    </details>
                 </div>
             @endif
         </details>

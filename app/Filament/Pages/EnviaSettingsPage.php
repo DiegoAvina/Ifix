@@ -72,6 +72,14 @@ class EnviaSettingsPage extends Page implements HasForms
         return $form
             ->statePath('data')
             ->schema([
+                Forms\Components\Section::make('Compra de guías')
+                    ->description('Apagada: solo se cotiza, nadie puede comprar guías ni se gasta saldo. Encendida: el personal con permiso de pedidos puede comprar guías desde el pedido. Se prende y apaga con el botón de arriba.')
+                    ->schema([
+                        Forms\Components\Placeholder::make('labels_status')
+                            ->hiddenLabel()
+                            ->content(fn () => $this->labelsStatusHtml()),
+                    ]),
+
                 Forms\Components\Section::make('Conexión')
                     ->schema([
                         Forms\Components\Placeholder::make('status')
@@ -257,6 +265,37 @@ class EnviaSettingsPage extends Page implements HasForms
         return $branches;
     }
 
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('toggle_labels')
+                ->label(fn () => EnviaSetting::current()->labels_enabled ? 'Apagar compra de guías' : 'Encender compra de guías')
+                ->icon(fn () => EnviaSetting::current()->labels_enabled ? 'heroicon-o-pause-circle' : 'heroicon-o-play-circle')
+                ->color(fn () => EnviaSetting::current()->labels_enabled ? 'gray' : (app(EnviaClient::class)->isSandbox() ? 'primary' : 'danger'))
+                ->requiresConfirmation()
+                ->modalHeading(fn () => EnviaSetting::current()->labels_enabled
+                    ? '¿Apagar la compra de guías?'
+                    : (app(EnviaClient::class)->isSandbox() ? '¿Encender la compra de guías de PRUEBA?' : '¿Encender la compra de guías REALES?'))
+                ->modalDescription(fn () => EnviaSetting::current()->labels_enabled
+                    ? 'Nadie podrá comprar guías hasta que la vuelvas a encender. Las guías ya compradas no cambian y el rastreo sigue funcionando.'
+                    : (app(EnviaClient::class)->isSandbox()
+                        ? 'Ambiente de pruebas: las guías no son reales y se cobran del saldo de pruebas.'
+                        : 'Ambiente REAL: cada guía que se compre se cobra de tu saldo de Envia y la paquetería la recibe como un envío real.'))
+                ->modalSubmitActionLabel(fn () => EnviaSetting::current()->labels_enabled ? 'Sí, apagar' : 'Sí, encender')
+                ->modalIconColor(fn () => ! EnviaSetting::current()->labels_enabled && ! app(EnviaClient::class)->isSandbox() ? 'danger' : 'warning')
+                ->action(function () {
+                    $staff = auth('staff')->user();
+                    $enabled = ! EnviaSetting::current()->labels_enabled;
+                    EnviaSetting::switchLabels($enabled, $staff ? trim($staff->first_name.' '.$staff->last_name) : null);
+
+                    Notification::make()
+                        ->title($enabled ? 'Compra de guías encendida' : 'Compra de guías apagada')
+                        ->color($enabled ? 'success' : 'gray')
+                        ->send();
+                }),
+        ];
+    }
+
     protected function getFormActions(): array
     {
         return [
@@ -348,6 +387,29 @@ class EnviaSettingsPage extends Page implements HasForms
         }
     }
 
+    private function labelsStatusHtml(): HtmlString
+    {
+        $settings = EnviaSetting::current();
+        $sandbox = app(EnviaClient::class)->isSandbox();
+        $on = (bool) $settings->labels_enabled;
+
+        [$color, $bg, $title, $text] = match (true) {
+            ! $on => ['#6b7280', 'rgba(107,114,128,.08)', 'APAGADA', 'Solo se cotiza. Nadie puede comprar guías.'],
+            $sandbox => ['#16a34a', 'rgba(22,163,74,.08)', 'ENCENDIDA (pruebas)', 'Se pueden comprar guías de prueba (sandbox): no son reales.'],
+            default => ['#dc2626', 'rgba(220,38,38,.08)', 'ENCENDIDA (REAL)', 'Cada guía que se compre se cobra de tu saldo de Envia.'],
+        };
+
+        $who = $settings->labels_toggled_at
+            ? '<div style="margin-top:.25rem;font-size:.8rem;opacity:.7">'.($on ? 'Encendida' : 'Apagada')
+                .($settings->labels_toggled_by ? ' por '.e($settings->labels_toggled_by) : '')
+                .' el '.$settings->labels_toggled_at->timezone(config('app.timezone'))->format('d/m/Y H:i').'.</div>'
+            : '';
+
+        return new HtmlString('<div style="border-left:4px solid '.$color.';background:'.$bg.';border-radius:.5rem;padding:.65rem .85rem">'
+            .'<div style="font-weight:700;color:'.$color.'">Compra de guías: '.$title.'</div>'
+            .'<div style="margin-top:.15rem">'.$text.'</div>'.$who.'</div>');
+    }
+
     private function statusHtml(): HtmlString
     {
         $envia = app(EnviaClient::class);
@@ -361,7 +423,6 @@ class EnviaSettingsPage extends Page implements HasForms
         return new HtmlString(implode('', [
             $line($envia->isConfigured() ? 'Token configurado en el servidor.' : 'Falta el token (ENVIA_TOKEN en el .env). Sin él no se puede cotizar.', $envia->isConfigured()),
             $line($envia->isSandbox() ? 'Ambiente de PRUEBAS (sandbox): los precios no son reales.' : 'Ambiente REAL.', true),
-            $line(config('envia.labels_enabled') ? 'Generación de guías habilitada.' : 'Generación de guías deshabilitada (solo cotizaciones).', true),
             $line($missing ? 'Faltan datos del remitente para generar guías: '.implode(', ', $missing).'.' : 'Datos del remitente completos.', ! $missing),
             $line('Servicios que solo cotizan (no se ofrecen al generar guía): '
                 .implode(', ', array_unique([...EnviaSetting::DOCUMENTED_QUOTE_ONLY, ...(EnviaSetting::current()->quote_only_services ?? [])]))

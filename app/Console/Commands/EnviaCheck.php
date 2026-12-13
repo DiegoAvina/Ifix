@@ -27,7 +27,7 @@ class EnviaCheck extends Command
         $this->line('  Ambiente: '.($envia->isSandbox() ? 'PRUEBAS (sandbox)' : '<fg=yellow>REAL (producción)</>'));
         $this->line('  Envíos: '.config('envia.base_url'));
         $this->line('  Administración: '.config('envia.queries_url'));
-        $this->line('  Generar/cancelar guías: '.(config('envia.labels_enabled') ? '<fg=yellow>ACTIVADO</>' : 'desactivado'));
+        $this->line('  Generar/cancelar guías: '.(app(\App\Services\Shipping\Envia\EnviaClient::class)->labelsAllowed() ? '<fg=yellow>ACTIVADO</> (panel)' : 'desactivado (panel)'));
 
         if (! $envia->isConfigured()) {
             $this->line('  <fg=red>✗</> Falta ENVIA_TOKEN en el .env.');

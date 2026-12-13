@@ -4,6 +4,48 @@ Marca cada casilla (`[x]`) al terminarla.
 
 ---
 
+## Subir Envia a producción (rama `envia-etapas-2-5`)
+
+> El código ya está probado (todas las pruebas pasan y el frontend compila). La compra de guías llega **apagada** a producción: nada se compra hasta encender el interruptor del panel. Detalle técnico en [envia.md](envia.md).
+
+### 1. Antes de subir
+- [ ] Respaldo de la base de datos de producción (hay 12 migraciones nuevas de Envia)
+- [ ] Unir la rama `envia-etapas-2-5` a `main` (pull request en GitHub) y subir `main`
+
+### 2. En el servidor, en este orden
+- [ ] `php artisan down` (modo mantenimiento)
+- [ ] `git pull`
+- [ ] `composer install --no-dev --optimize-autoloader`
+- [ ] `npm ci && npm run build` (agrega la librería `three` para la vista 3D del envío)
+- [ ] `php artisan migrate --force`
+- [ ] `php artisan optimize:clear` y luego `php artisan optimize` (config, rutas y vistas en caché)
+- [ ] `php artisan filament:optimize` (caché de componentes del panel)
+- [ ] `php artisan up`
+
+### 3. `.env` de producción (nuevas variables)
+- [ ] `ENVIA_TOKEN=` llave **real** de Envia (Envia → Configuración → API)
+- [ ] `ENVIA_BASE_URL=https://api.envia.com` y `ENVIA_QUERIES_URL=https://queries.envia.com`
+- [ ] `ENVIA_WEBHOOK_SECRET=` el "Signing secret" del webhook de producción (paso 4)
+- [ ] Si existe, borrar `ENVIA_LABELS_ENABLED` (ya no se usa: ahora es el botón del panel)
+- [ ] `php artisan config:clear` y `php artisan optimize` después de cualquier cambio al `.env`
+- [ ] `php artisan envia:verificar` → token configurado, ambiente REAL, compra de guías "desactivado (panel)"
+
+### 4. En Envia (producción)
+- [ ] Recargar saldo
+- [ ] Webhooks → agregar tipo `simpleTracking` con URL `https://tudominio.com/webhooks/envia`; copiar su "Signing secret" al `.env`
+- [ ] Confirmar que el scheduler corre cada minuto (lo mismo que necesitan los correos, sección siguiente): rastrea las guías cada hora y prepara los pedidos pagados
+
+### 5. En el panel (Tienda en línea → Envia y Cajas de envío)
+- [ ] Remitente completo, paqueterías a cotizar y costo de manejo
+- [ ] Dar de alta las **cajas reales** con medidas y peso máximo
+- [ ] Pesar y medir los productos y marcarlos como verificados (Producto → Envío)
+- [ ] Sucursal de origen de Paquetexpress (ver sección "Envíos con Envia" más abajo)
+- [ ] Hacer una cotización de un pedido real ("Más de envío → Cotizar a mano") y revisar que los precios tengan sentido
+- [ ] Cuando todo lo anterior esté listo: **"Encender compra de guías"** (la confirmación avisa en rojo que serán REALES)
+- [ ] Primera guía real: comprobar el rastreo ("Historial de guías y rastreo" debe mostrar "aviso de Envia") y luego encender "Avisar al cliente por correo"
+
+---
+
 ## Correos en producción (no se están enviando) ⚠️
 
 > Al pagar un pedido se manda "pago recibido" al cliente y "pedido nuevo" al personal de Lunar con permiso de pedidos (y a `ORDER_NOTIFY_EMAILS`). Los correos van en cola: sin el scheduler, no sale ninguno.
@@ -95,5 +137,6 @@ Ayuda a que aparezca el panel de marca de IFIX en Google.
 - [x] Validado en sandbox (13/12/2026): con `origin.branchCode` GDL01, Envia generó la guía Paquetexpress "Ocurre - domicilio" sin el error 1127 ($24.36 de prueba)
 - [ ] Al pasar a producción: configurar la sucursal elegida y apagar "Excluir servicios que requieren llevar el paquete a sucursal" (en local quedó encendido y sin sucursal)
 - [ ] Al pasar a producción: cuando la primera guía real confirme que el rastreo llega bien, encender "Avisar al cliente por correo" (Tienda en línea → Envia → Avisos al cliente; viene apagado)
+- [ ] Al pasar a producción: correr `php artisan migrate`, poner el token real y, cuando todo esté listo, pulsar "Encender compra de guías" en Tienda en línea → Envia (la confirmación avisa en rojo que las guías serán REALES). Borrar `ENVIA_LABELS_ENABLED` del `.env` (ya no se usa)
 - [ ] Opción B: revisar las tarifas del checkout
 - [ ] Confirmar las tarifas con cotizaciones reales (las del sandbox no son reales)

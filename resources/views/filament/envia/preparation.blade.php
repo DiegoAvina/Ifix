@@ -7,29 +7,43 @@
 @endphp
 
 @if (! $preparation)
-    <div style="opacity:.75">Este pedido todavía no se ha preparado. "Preparar ahora" elige la caja, cotiza y escoge la paquetería (no compra la guía).</div>
+    <div style="opacity:.75">Este pedido todavía no se ha preparado. "Preparar ahora" elige la caja, cotiza y escoge la paquetería. <strong>No compra la guía</strong>: eso se hace después con "Comprar guía".</div>
 @else
     <div style="display:flex;flex-direction:column;gap:1rem;font-size:.875rem">
-        <div style="display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;align-items:center">
+        <div style="display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center">
             <x-filament::badge :color="$preparation->statusColor()">{{ $preparation->statusLabel() }}</x-filament::badge>
             @if ($preparation->data_trust)
                 <x-filament::badge :color="\App\Services\Shipping\Envia\PackageTrust::color($preparation->data_trust)">{{ \App\Services\Shipping\Envia\PackageTrust::label($preparation->data_trust) }}</x-filament::badge>
             @endif
-            @if ($preparation->strategy)
-                <span><span style="opacity:.6">Criterio</span> {{ $strategies[$preparation->strategy] ?? $preparation->strategy }}</span>
-            @endif
-            <span><span style="opacity:.6">Actualizada</span> {{ $preparation->updated_at?->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</span>
-            <span><span style="opacity:.6">Ejecuciones</span> {{ $preparation->runs }}</span>
+            <span style="opacity:.6">Actualizada el {{ $preparation->updated_at?->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</span>
         </div>
 
+        @if ($option = $preparation->selected_option)
+            <div style="padding:.85rem 1rem;border-radius:.75rem;border:1px solid rgba(22,163,74,.45);background:rgba(22,163,74,.06)">
+                <div style="font-size:.75rem;opacity:.65">Paquetería elegida</div>
+                <div style="font-size:1.05rem;font-weight:700;margin-top:.1rem">{{ $option['carrierDescription'] }} · {{ $option['serviceDescription'] }}</div>
+                <div style="margin-top:.2rem">
+                    <strong>{{ $money($option['totalPrice']) }} {{ $option['currency'] }}</strong>
+                    @if ($option['deliveryEstimate'] ?? null) · tarda {{ $option['deliveryEstimate'] }} @endif
+                    @isset($decision['box']) · caja {{ $decision['box'] }} @endisset
+                    @isset($decision['package_kg']) · {{ $kg($decision['package_kg']) }} @endisset
+                </div>
+                @if ($preparation->strategy)
+                    <div style="margin-top:.2rem;opacity:.65">Se eligió por: {{ $strategies[$preparation->strategy] ?? $preparation->strategy }}</div>
+                @endif
+            </div>
+        @endif
+
         @if ($preparation->review_reasons)
-            <div style="padding:.5rem .75rem;border-radius:.5rem;background:rgba(245,158,11,.12);color:#b45309">
-                <strong>Requiere revisión:</strong>
+            <div style="padding:.6rem .85rem;border-radius:.5rem;background:rgba(245,158,11,.12);color:#b45309">
+                <strong>Qué falta antes de comprar la guía:</strong>
                 <ul style="margin:.25rem 0 0;padding-left:1.25rem;list-style:disc">
                     @foreach ($preparation->review_reasons as $reason)
                         <li>{{ $reason }}</li>
                     @endforeach
                 </ul>
+                @include('filament.envia.fix-links', ['links' => $links ?? []])
+                <div style="margin-top:.4rem;color:inherit;opacity:.85">Cuando lo corrijas, pulsa "Volver a preparar".</div>
             </div>
         @endif
 
@@ -37,19 +51,15 @@
             <div style="padding:.5rem .75rem;border-radius:.5rem;background:rgba(220,38,38,.1);color:#b91c1c">{{ $preparation->error_message }}</div>
         @endif
 
-        @if ($option = $preparation->selected_option)
-            <div style="padding:.75rem;border-radius:.5rem;border:1px solid rgba(22,163,74,.4)">
-                <strong>Elegida:</strong> {{ $option['carrierDescription'] }} · {{ $option['serviceDescription'] }} ·
-                {{ $money($option['totalPrice']) }} {{ $option['currency'] }}
-                @if ($option['deliveryEstimate'] ?? null) · {{ $option['deliveryEstimate'] }} @endif
-            </div>
-        @endif
-
+        <details style="border:1px solid rgba(127,127,127,.25);border-radius:.75rem;padding:.6rem .9rem">
+            <summary style="cursor:pointer;font-weight:600">Ver detalles: cajas, pesos y todas las paqueterías comparadas</summary>
+            <div style="display:flex;flex-direction:column;gap:1rem;margin-top:.75rem">
         <div style="display:flex;flex-wrap:wrap;gap:.25rem 1.25rem">
             @isset($decision['products_kg'])<span><span style="opacity:.6">Productos</span> {{ $kg($decision['products_kg']) }}</span>@endisset
             @isset($decision['box'])<span><span style="opacity:.6">Caja</span> {{ $decision['box'] }}</span>@endisset
             @isset($decision['package_kg'])<span><span style="opacity:.6">Paquete</span> {{ $kg($decision['package_kg']) }}</span>@endisset
             @if ($preparation->envia_quote_id)<span><span style="opacity:.6">Cotización</span> #{{ $preparation->envia_quote_id }}</span>@endif
+            <span><span style="opacity:.6">Veces preparado</span> {{ $preparation->runs }}</span>
         </div>
 
         @if (($decision['missing_weights'] ?? []) || ($decision['invalid_weights'] ?? []) || ($decision['estimated_weights'] ?? []))
@@ -129,5 +139,7 @@
                 </ul>
             </div>
         @endif
+            </div>
+        </details>
     </div>
 @endif

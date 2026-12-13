@@ -13,7 +13,7 @@ Documentación oficial: https://docs.envia.com/docs/getting-started
 | 3 | Cotizaciones (peso por producto, catálogo de cajas, historial) | ✅ |
 | 4 | Generación de guías (anti-duplicados, solo sandbox) | ✅ Infraestructura lista; falta la primera guía real de prueba en sandbox |
 | 5 | Selección automática al confirmarse el pago (caja, cotización, paquetería) | ✅ |
-| 6 | Generación automática de guías (interruptor apagado, límites, revisión manual) | Pendiente |
+| 6 | Compra de guías: interruptor en el panel (Tienda en línea → Envia), también en producción | ✅ Reemplaza la compra automática: las guías se compran a mano desde el pedido |
 | 7 | Rastreo (webhook oficial + respaldo programado), estados "Enviado" y "Entregado" | ✅ Probado en sandbox con el respaldo; el aviso firmado se confirma en producción |
 | 8 | Avisos al cliente por correo ("Va en camino" y "Fue entregado") | ✅ Interruptor apagado por defecto; con guías de sandbox nunca se escribe al cliente |
 | 9 | Bloque "Envío" en "Mis pedidos" y en el detalle del pedido | ✅ Guías de sandbox solo visibles en local |
@@ -32,10 +32,10 @@ Documentación oficial: https://docs.envia.com/docs/getting-started
 | Variable | Por omisión | Descripción |
 |---|---|---|
 | `ENVIA_TOKEN` | — | API key de Envia. Pruebas: crearla en https://shipping-test.envia.com/settings/developers. Real: https://shipping.envia.com/settings/developers. **Nunca** se manda al navegador ni se registra en los logs. |
-| `ENVIA_BASE_URL` | `https://api-test.envia.com` | API de envíos (cotizar, guías, rastreo, cancelar). Real: `https://api.envia.com`. |
-| `ENVIA_QUERIES_URL` | `https://queries.test.envia.com` | API de administración (paqueterías, webhooks). Real: `https://queries.envia.com`. |
+| `ENVIA_BASE_URL` | `https://api.envia.com` (real) | API de envíos (cotizar, guías, rastreo, cancelar). Pruebas (solo local): `https://api-test.envia.com`. |
+| `ENVIA_QUERIES_URL` | `https://queries.envia.com` (real) | API de administración (paqueterías, webhooks). Pruebas (solo local): `https://queries.test.envia.com`. |
 | `ENVIA_GEOCODES_URL` | `https://geocodes.envia.com` | Códigos postales. Sin token y sin ambiente de pruebas. Normalmente no se cambia. |
-| `ENVIA_LABELS_ENABLED` | `false` | **Seguro.** Mientras sea `false`, generar y cancelar guías está bloqueado y no se gasta saldo. Cotizar, rastrear y consultar sí funcionan. Aunque sea `true`, **por ahora solo se generan guías con `ENVIA_BASE_URL` de pruebas** (`api-test`): el cliente rechaza producción. |
+| ~~`ENVIA_LABELS_ENABLED`~~ | — | **Ya no se usa.** La compra de guías se prende y apaga en el panel: Tienda en línea → Envia → botón "Encender / Apagar compra de guías" (ver "Compra de guías: interruptor del panel"). |
 | `ENVIA_TIMEOUT` | `20` | Segundos de espera para consultas. |
 | `ENVIA_LABEL_TIMEOUT` | `60` | Segundos de espera para generar o cancelar una guía. |
 | `ENVIA_PRINT_SIZE` | `STOCK_4X6` | Tamaño de la etiqueta: `STOCK_4X6` (térmica 4×6), `PAPER_4X6`, `PAPER_7X4.75` o `PAPER_LETTER` (hoja carta). Formato siempre PDF. |
@@ -80,9 +80,9 @@ app/Filament/Extensions/ManageOrderExtension.php   botones del pedido: cotizar, 
 |---|---|---|---|
 | `rate($payload)` | `POST {base}/ship/rate/` | Sí | Una paquetería por petición. `data` vacío = sin cobertura. |
 | `rateMany([carrier => payload])` | `POST {base}/ship/rate/` × N | No | En paralelo (`Http::pool`). Devuelve opciones o `EnviaException` por paquetería. |
-| `generate($payload)` | `POST {base}/ship/generate/` | **Nunca** | Cobra saldo. Bloqueado con `ENVIA_LABELS_ENABLED=false` y fuera de sandbox. |
+| `generate($payload)` | `POST {base}/ship/generate/` | **Nunca** | Cobra saldo. Bloqueado si el interruptor del panel "Compra de guías" está apagado. |
 | `track($numbers)` | `POST {base}/ship/generaltrack/` | Sí | |
-| `cancel($carrier, $tracking, $folio)` | `POST {base}/ship/cancel/` | **Nunca** | Bloqueado con `ENVIA_LABELS_ENABLED=false`. |
+| `cancel($carrier, $tracking, $folio)` | `POST {base}/ship/cancel/` | **Nunca** | Bloqueado si el interruptor del panel está apagado. |
 | `carriers($country)` | `GET {queries}/carrier?country_code=MX` | Sí | |
 | `shipments($query)` | `GET {queries}/shipments?date_from=&date_to=&limit=` | Sí | Solo lectura. Verifica si una guía se creó tras un tiempo agotado. |
 | `zipcode($cp, $country)` | `GET {geocodes}/zipcode/MX/{cp}` | Sí | Sin token. `state.code.2digit` = clave de estado (JA). |
@@ -148,7 +148,7 @@ Si faltan paqueterías, caja, C.P. de destino o Envia no reconoce el C.P., **no 
 
 ## Guías (etapa 4)
 
-**Solo ambiente de pruebas (sandbox).** El cliente rechaza `/ship/generate/` si `ENVIA_BASE_URL` no es `api-test`, aunque `ENVIA_LABELS_ENABLED=true`. Producción se habilita en una etapa posterior.
+**Ambiente:** con el token de pruebas (`api-test`) las guías son de prueba; con el token real, **son reales y se cobran del saldo**. En ambos casos solo se compran con el interruptor del panel encendido.
 
 ### Configurar el sandbox
 
@@ -160,10 +160,9 @@ Si faltan paqueterías, caja, C.P. de destino o Envia no reconoce el C.P., **no 
    ENVIA_TOKEN=<llave de pruebas>
    ENVIA_BASE_URL=https://api-test.envia.com
    ENVIA_QUERIES_URL=https://queries.test.envia.com
-   ENVIA_LABELS_ENABLED=true
    # ENVIA_PRINT_SIZE=STOCK_4X6
    ```
-   y luego `php artisan config:clear` y `php artisan migrate`.
+   y luego `php artisan config:clear` y `php artisan migrate`. Después enciende la compra en Tienda en línea → Envia.
 5. `php artisan envia:verificar --cp=44720`: debe decir *PRUEBAS*, listar paqueterías y reconocer el C.P.
 6. En el panel: **Tienda en línea → Envia** con **todos** los datos del remitente (nombre, teléfono, correo, calle, número, colonia, C.P.), y al menos una caja en **Cajas de envío**.
 
@@ -324,8 +323,8 @@ Conclusión: con la tarifa de $79, **cada pedido local de hasta ~2.5 kg perderí
 
 ### En el panel
 
-- Recuadro **"Preparación de envío"** en el pedido (estado, opción elegida, paquete, motivos de revisión).
-- Botón **"Preparación"** / **"Preparar envío"**: muestra la decisión completa y permite **volver a preparar** (por ejemplo, después de capturar pesos).
+- Bloque **"Envío"** en el pedido (ver "Pedido en el panel: bloque Envío"): qué sigue, qué falta y la paquetería elegida.
+- **Más de envío → "Cómo se eligió la paquetería"** (o "Preparar envío"): muestra la decisión completa y permite **volver a preparar** (por ejemplo, después de capturar pesos).
 
 ### Comandos
 
@@ -398,7 +397,7 @@ El scheduler lo corre cada hora. Consulta `POST /ship/generaltrack/` (solo lectu
 
 ### En el panel
 
-El recuadro **Guía de envío** del pedido muestra el estado de rastreo y el aviso de revisión; **Guías** muestra la línea de tiempo (aviso de Envia o consulta, ubicación, avisos tardíos) y la fecha de entrega.
+El bloque **Envío** del pedido muestra el estado de rastreo y el aviso de revisión (el detalle, en el recuadro plegado **Guía de envío**); **Más de envío → Historial de guías y rastreo** muestra la línea de tiempo (aviso de Envia o consulta, ubicación, avisos tardíos) y la fecha de entrega.
 
 ### Tablas
 
@@ -473,6 +472,52 @@ En **Mis pedidos** (`/mis-pedidos`) y en el **detalle del pedido** (`/checkout/c
 - **Descargar CSV:** lo filtrado, con BOM para Excel. Solo la referencia del pedido: **sin** nombre, dirección, teléfono ni correo del cliente.
 - **Permisos:** administradores y personal con `sales:manage-orders` o `settings` (los mismos que ven costos en el pedido).
 
+## Peso y medidas verificados en el panel
+
+En *Producto → Envío* (o *Variante → Envío*) el botón **"Marcar peso y medidas como verificados"** registra quién y cuándo los pesó y midió (`variant_shipping_verifications`). Debajo del título se ve el estado: verificado por quién y cuándo, "ESTIMADOS (no verificados)" o "la verificación anterior ya no cuenta".
+
+- Se marcan los datos **guardados**; si cambiaste algo en el formulario, guárdalo primero (la confirmación muestra el peso y las medidas que se marcan).
+- Solo con un peso válido (kg, g o lbs). Requiere el permiso `catalog:manage-products` (o administrador).
+- La marca guarda una "firma" del peso, las medidas y sus unidades: si después cambian, **deja de contar sola** y el producto vuelve a "estimado" si su peso coincide con el del catálogo de estimaciones. "Quitar verificación" la borra.
+- Un producto verificado ya no sale como estimado (`ProductWeightCatalog::unverified`): la preparación automática puede seguir y las cotizaciones quedan con datos verificados. `config/product_weights.php` queda solo como punto de partida de las estimaciones.
+
+### Botones para corregir los avisos
+
+Junto a los avisos de envío del pedido (ventana *Cotizar*, *Cotizaciones*, *Preparación*, el resumen de la preparación y *Generar guía* cuando no se puede) hay botones que abren, en otra pestaña, la página donde se corrige (`ShippingFixLinks`). Se calculan con el estado **actual** del pedido, no con el texto del aviso:
+
+| Problema | Botón | Abre |
+|---|---|---|
+| Producto sin peso | "Capturar peso: …" | Producto → Envío (o Variante → Envío) |
+| Unidad de peso inválida | "Corregir unidad de peso: …" | Producto → Envío |
+| Peso estimado | "Verificar peso y medidas: …" | Producto → Envío |
+| Ninguna caja real sirve o se cotizó con caja SIMULADA | "Revisar cajas de envío" | Cajas de envío |
+| Faltan remitente o paqueterías, o el aviso menciona Tienda en línea → Envia | "Abrir configuración de Envia" | Tienda en línea → Envia |
+
+Solo aparecen los que el personal puede abrir (productos: `catalog:manage-products`; cajas: `settings` o `sales:manage-orders`; configuración: `settings`). Lo que vive en el `.env` del servidor (token) no tiene botón; si la compra de guías está apagada, el aviso lleva a "Abrir configuración de Envia".
+
+## Compra de guías: interruptor del panel
+
+*Tienda en línea → Envia*, botón **"Encender compra de guías" / "Apagar compra de guías"** (personal con permiso `settings`). Reemplaza a `ENVIA_LABELS_ENABLED`.
+
+- **Apagado (por omisión):** solo se cotiza; "Comprar guía" muestra el motivo con el botón "Abrir configuración de Envia". Ni el servicio ni el cliente llaman a `/ship/generate/` ni a `/ship/cancel/`.
+- **Encendido:** el personal con permiso de pedidos compra guías desde el pedido. Ya **no hay bloqueo de producción**: con el token real, la guía es real y se cobra del saldo. La confirmación al encender lo dice en rojo, y la ventana "Comprar guía" marca "(guía REAL: se cobra de tu saldo)".
+- Se guarda quién lo cambió y cuándo (`labels_enabled`, `labels_toggled_at`, `labels_toggled_by` en `envia_settings`) y se muestra en la página.
+- La migración conservó el valor que tenía `ENVIA_LABELS_ENABLED` en el `.env` (en local quedó encendido, "Migración (.env)"). La variable ya puede borrarse del `.env`.
+- Los demás candados siguen: cotización de prueba, caja SIMULADA o pesos no verificados nunca compran, y solo una guía activa por pedido. El "precio máximo por guía" solo descarta opciones en la elección automática; no bloquea una compra a mano.
+
+## Pedido en el panel: bloque "Envío"
+
+Pensado para que cualquier persona sepa qué hacer sin conocer Envia (`OrderShippingOverview` + `filament/envia/order-overview.blade.php`). Solo lee lo guardado: no consulta a Envia.
+
+- **Qué sigue:** una frase y **un botón** con el siguiente paso: *Preparar envío* → *Comprar guía* → *Imprimir etiqueta* (con dónde entregar el paquete) → *En camino* → *Entregado*. Si algo falla: *Revisar en Envia* (guía sin confirmar), *Intentar de nuevo*, *Volver a preparar*.
+- **Qué falta:** los motivos de revisión con sus botones para corregir (`ShippingFixLinks`).
+- **Datos clave:** número de guía (clic para copiar), paquetería, costo, rastreo y correos al cliente.
+- **Pasos:** Pago recibido · Paquetería elegida · Guía comprada · Entregado a la paquetería · En camino · Entregado al cliente.
+
+Arriba quedan a la vista solo *Comprar guía*, *Imprimir etiqueta* y *Revisar si la guía se compró*; lo de consulta o a mano va en el menú **"Más de envío"** (*Preparar envío / Cómo se eligió la paquetería*, *Cotizar a mano*, *Ver cotizaciones*, *Historial de guías y rastreo*). El recuadro **Guía de envío** quedó plegado, como detalle.
+
+En las ventanas, primero va el resumen en lenguaje simple (paquetería elegida, "la más barata es… y la tienda pone/sobran $…") y lo técnico en desplegables (cajas evaluadas, puntuación, bitácora). La página **Envíos** tiene pestañas: *Por entregar a la paquetería*, *En camino*, *Entregadas* y *Con problema*.
+
 ## Pruebas con datos estimados (sandbox)
 
 Para seguir desarrollando sin productos ni cajas físicas. **El mismo flujo** que un pedido real (`OrderPackageWeight` → `BoxSelector` → `EnviaRateService` → `CarrierSelector`), pero a partir de un **escenario** (SKUs + cantidades + C.P.) en vez de un pedido (`PackageRequest`), y solo en el sandbox.
@@ -490,7 +535,7 @@ Por escenario muestra y guarda: estado ("Listo para cotización de prueba" o qu�
 
 **Registro:** `envia_quotes` con `purpose = test`, sin pedido, `data_trust`, `scenario` (SKUs, cantidades, C.P.) y `decision` (cajas, criterio, candidatas, descartadas, costos).
 
-**Tres candados contra guías** (`EnviaLabelService::guard()` + `EnviaQuote::labelBlocker()`, además de producción bloqueada y `ENVIA_LABELS_ENABLED`):
+**Tres candados contra guías** (`EnviaLabelService::guard()` + `EnviaQuote::labelBlocker()`, además del interruptor del panel "Compra de guías"):
 
 1. Una cotización de prueba nunca es vigente para un pedido (`validQuotes()` solo toma `purpose = order`) ni se puede comprar.
 2. Una cotización con caja SIMULADA se rechaza.
@@ -500,7 +545,7 @@ El modo prueba se niega a correr si `ENVIA_BASE_URL` no es el sandbox. No genera
 
 ## Pruebas
 
-`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) y `tests/Feature/EnviaBranchPickupTest.php` (modalidad por `dropOff` y código numérico, sucursales de Envia, configuración en el panel, interruptor por paquetería, caché de la configuración) y `tests/Feature/EnviaTrackingTest.php` (firma del webhook, duplicados, avisos tardíos, "Entregado", revisión, respaldo, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
+`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) y `tests/Feature/EnviaBranchPickupTest.php` (modalidad por `dropOff` y código numérico, sucursales de Envia, configuración en el panel, interruptor por paquetería, caché de la configuración) y `tests/Feature/EnviaTrackingTest.php` (firma del webhook, duplicados, avisos tardíos, "Entregado", revisión, respaldo, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío y `ENVIA_AUTO_PREPARE=false`; el interruptor de compra viene apagado en la base de pruebas.
 
 ## Puntos de la documentación por confirmar en sandbox
 

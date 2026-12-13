@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Exceptions\Shipping\EnviaException;
+use App\Filament\Pages\EnviaSettingsPage;
 use App\Mail\Orders\StaffShipmentInstructions;
 use App\Models\Shipping\EnviaQuote;
 use App\Models\Shipping\EnviaSetting;
@@ -61,13 +62,13 @@ class EnviaLabelTest extends TestCase
             'envia.base_url' => 'https://api-test.envia.com',
             'envia.queries_url' => 'https://queries.test.envia.com',
             'envia.geocodes_url' => 'https://geocodes.envia.com',
-            'envia.labels_enabled' => true,
         ]);
 
         $this->seed(DatabaseSeeder::class);
 
         EnviaSetting::query()->create([
             'carriers' => ['dhl', 'fedex'],
+            'labels_enabled' => true,
             'package_content' => 'Productos para detallado automotriz',
             'handling_cost' => 20,
             'sender_name' => 'Almacén IFIX',
@@ -298,41 +299,63 @@ class EnviaLabelTest extends TestCase
 
     // ── Seguridad: ambiente, cotización y datos ────────────────────────
 
-    public function test_production_is_blocked_without_calling_envia(): void
+    public function test_production_labels_follow_the_panel_switch(): void
     {
         config(['envia.base_url' => 'https://api.envia.com']);
-        $this->fakeEnvia($this->generated());
         $order = $this->order();
-        $quote = $this->quote($order, ['sandbox' => false]);
 
-        $this->assertRefused(fn () => $this->generate($order, $quote), 'solo se generan en el ambiente de pruebas');
-        $this->assertContains('Por ahora las guías solo se generan en el ambiente de pruebas (sandbox).', app(EnviaLabelService::class)->blockers($order));
+        // Encendido: en producción ya no hay bloqueo propio del ambiente.
+        $this->assertNotContains(EnviaClient::LABELS_OFF_MESSAGE, app(EnviaLabelService::class)->blockers($order));
 
-        Http::assertNothingSent();
-        $this->assertSame(0, EnviaShipment::query()->count());
-    }
-
-    public function test_client_refuses_production_labels_even_if_called_directly(): void
-    {
-        config(['envia.base_url' => 'https://api.envia.com']);
+        // Apagado: ni el servicio ni el cliente llaman a Envia.
+        EnviaSetting::switchLabels(false, 'Diego IFIX');
         Http::fake();
+        $this->assertContains(EnviaClient::LABELS_OFF_MESSAGE, app(EnviaLabelService::class)->blockers($order));
+        $this->assertRefused(fn () => $this->generate($order, $this->quote($order, ['sandbox' => false])), 'apagada');
 
         try {
             app(EnviaClient::class)->generate(['shipment' => ['carrier' => 'dhl']]);
             $this->fail('Se esperaba EnviaException.');
         } catch (EnviaException $e) {
-            $this->assertSame(EnviaException::PRODUCTION_BLOCKED, $e->reason);
+            $this->assertSame(EnviaException::LABELS_DISABLED, $e->reason);
         }
 
         Http::assertNothingSent();
+        $this->assertSame(0, EnviaShipment::query()->count());
+    }
+
+    public function test_settings_page_switches_label_buying_and_records_who(): void
+    {
+        $this->actingAs($this->staff(), 'staff');
+        EnviaSetting::switchLabels(false, null);
+        // La página lista paqueterías y sucursales de Envia (solo consultas).
+        Http::fake(['*' => Http::response(['data' => []])]);
+
+        Livewire::test(EnviaSettingsPage::class)
+            ->assertSee('Compra de guías: APAGADA')
+            ->callAction('toggle_labels')
+            ->assertNotified('Compra de guías encendida');
+
+        $settings = EnviaSetting::current();
+        $this->assertTrue($settings->labels_enabled);
+        $this->assertSame('Diego IFIX', $settings->labels_toggled_by);
+        $this->assertTrue(app(EnviaClient::class)->labelsAllowed());
+
+        Livewire::test(EnviaSettingsPage::class)
+            ->assertSee('ENCENDIDA (pruebas)')
+            ->assertSee('Encendida por Diego IFIX')
+            ->callAction('toggle_labels')
+            ->assertNotified('Compra de guías apagada');
+
+        $this->assertFalse(EnviaSetting::current()->labels_enabled);
     }
 
     public function test_disabled_labels_are_refused(): void
     {
-        config(['envia.labels_enabled' => false]);
+        EnviaSetting::switchLabels(false, null);
         $this->fakeEnvia($this->generated());
 
-        $this->assertRefused(fn () => $this->generate($this->order()), 'desactivada');
+        $this->assertRefused(fn () => $this->generate($this->order()), 'apagada');
         Http::assertNothingSent();
     }
 
@@ -971,14 +994,15 @@ class EnviaLabelTest extends TestCase
 
     public function test_panel_explains_why_a_label_cannot_be_generated(): void
     {
-        config(['envia.labels_enabled' => false]);
+        EnviaSetting::switchLabels(false, null);
         $order = $this->order();
         $this->actingAs($this->staff(), 'staff');
 
         Livewire::test(ManageOrder::class, ['record' => $order->getRouteKey()])
             ->mountAction('envia_label')
             ->assertSee('Todavía no se puede generar la guía')
-            ->assertSee('ENVIA_LABELS_ENABLED=false')
+            ->assertSee('La compra de guías está apagada')
+            ->assertSee('Abrir configuración de Envia')
             ->assertSee('No hay una cotización vigente');
     }
 

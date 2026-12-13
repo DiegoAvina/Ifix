@@ -4,10 +4,13 @@ namespace App\Filament\Resources\EnviaShipmentResource\Pages;
 
 use App\Filament\Resources\EnviaShipmentResource;
 use App\Filament\Resources\EnviaShipmentResource\Widgets\ShipmentSummary;
+use App\Models\Shipping\EnviaShipment;
 use App\Services\Shipping\Envia\ShipmentReport;
 use Filament\Actions;
 use Filament\Pages\Concerns\ExposesTableToWidgets;
+use Filament\Resources\Components\Tab;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Database\Eloquent\Builder;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ListEnviaShipments extends ListRecords
@@ -16,7 +19,27 @@ class ListEnviaShipments extends ListRecords
 
     protected static string $resource = EnviaShipmentResource::class;
 
-    protected ?string $subheading = 'Costos y rentabilidad de las guías. Solo lectura: lo que ya guardó IFIX (no consulta a Envia). Abre una fila para ir al pedido.';
+    protected ?string $subheading = 'Cuánto costó cada guía, cuánto pagó el cliente y si se ganó o se perdió. Haz clic en una fila para abrir el pedido.';
+
+    /**
+     * Pestañas por lo que hay que hacer con cada guía (mismo criterio que el
+     * filtro "Rastreo"). El número es de todas las guías, sin los filtros.
+     */
+    public function getTabs(): array
+    {
+        $tab = fn (string $label, ?string $group, ?string $color = null) => Tab::make($label)
+            ->modifyQueryUsing(fn (Builder $query) => EnviaShipmentResource::trackingQuery($query, $group))
+            ->badge($group ? EnviaShipmentResource::trackingQuery(EnviaShipment::query(), $group)->count() ?: null : null)
+            ->badgeColor($color);
+
+        return [
+            'all' => $tab('Todas', null),
+            'pending' => $tab('Por entregar a la paquetería', 'pending', 'warning'),
+            'transit' => $tab('En camino', 'transit', 'info'),
+            'delivered' => $tab('Entregadas', 'delivered', 'success'),
+            'review' => $tab('Con problema', 'review', 'danger'),
+        ];
+    }
 
     protected function getHeaderWidgets(): array
     {

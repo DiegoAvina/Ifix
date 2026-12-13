@@ -14,6 +14,7 @@ use App\Models\Shipping\ShippingBox;
 use App\Models\User;
 use App\Services\Payment\MercadoPagoService;
 use App\Services\Payment\PaymentWebhookService;
+use App\Services\Shipping\Envia\OrderShippingOverview;
 use App\Services\Shipping\Envia\PackageTrust;
 use App\Services\Shipping\Envia\ShipmentPreparer;
 use Database\Seeders\DatabaseSeeder;
@@ -61,7 +62,6 @@ class EnviaPreparationTest extends TestCase
             'envia.base_url' => 'https://api-test.envia.com',
             'envia.queries_url' => 'https://queries.test.envia.com',
             'envia.geocodes_url' => 'https://geocodes.envia.com',
-            'envia.labels_enabled' => false,
             // Cada prueba decide si quiere el disparo automático.
             'envia.auto_prepare' => false,
         ]);
@@ -557,9 +557,10 @@ class EnviaPreparationTest extends TestCase
         $this->actingAs($this->staff(), 'staff');
 
         Livewire::test(ManageOrder::class, ['record' => $order->getRouteKey()])
-            ->assertSee('Preparación de envío')
-            ->assertSee('Listo para generar guía')
+            ->assertSee('Qué sigue')
+            ->assertSee('Todo listo: compra la guía')
             ->assertSee('Estafeta · Local · $124.72')
+            ->assertSee("mountAction('envia_label')", false)
             ->mountAction('envia_preparation')
             ->assertSee('Menor precio')
             ->assertSee('Cajas evaluadas')
@@ -570,9 +571,63 @@ class EnviaPreparationTest extends TestCase
         $this->assertSame(2, EnviaPreparation::query()->sole()->runs);
     }
 
+    public function test_shipping_block_says_what_comes_next_at_each_step(): void
+    {
+        $overview = app(OrderShippingOverview::class);
+        $current = fn (array $o) => collect($o['steps'])->firstWhere(fn ($s) => in_array($s['state'], ['current', 'problem']))['label'] ?? null;
+
+        // Sin pagar: nada que hacer todavía.
+        $unpaid = $overview->forOrder($this->order('awaiting-payment'), null, null);
+        $this->assertSame('Esperando el pago', $unpaid['next']['title']);
+        $this->assertNull($unpaid['next']['action']);
+
+        // Pagado sin preparar: botón "Preparar envío".
+        $order = $this->order();
+        $paid = $overview->forOrder($order, null, null);
+        $this->assertSame('envia_preparation', $paid['next']['action']);
+        $this->assertSame('Paquetería elegida', $current($paid));
+
+        // Guía comprada, sin recolectar: imprimir y entregar.
+        $shipment = new EnviaShipment([
+            'status' => EnviaShipment::GENERATED, 'carrier' => 'estafeta', 'service' => 'local',
+            'tracking_number' => '7700112233', 'quoted_price' => 124.72, 'tracking_status' => 'Created',
+        ]);
+        $generated = $overview->forOrder($order, null, $shipment);
+        $this->assertSame('Imprime la etiqueta y entrega el paquete', $generated['next']['title']);
+        $this->assertSame('Entregado a la paquetería', $current($generated));
+        $this->assertSame('7700112233', $generated['facts'][0]['value']);
+
+        // En tránsito: no hay nada que hacer.
+        $shipment->tracking_status = 'Shipped';
+        $this->assertSame('En camino', $overview->forOrder($order, null, $shipment)['next']['title']);
+
+        // Entregado: todos los pasos hechos.
+        $shipment->tracking_status = 'Delivered';
+        $delivered = $overview->forOrder($order, null, $shipment);
+        $this->assertSame('Entregado', $delivered['next']['title']);
+        $this->assertSame(['done'], array_values(array_unique(array_column($delivered['steps'], 'state'))));
+    }
+
+    public function test_shipping_block_lists_what_is_missing_with_its_fix_buttons(): void
+    {
+        $this->fakeEnvia();
+        $order = $this->order();                     // sin cajas: no se puede preparar
+        $preparation = $this->prepare($order);
+        $this->actingAs($this->staff(), 'staff');
+
+        $this->assertNotSame(EnviaPreparation::READY, $preparation->status);
+
+        Livewire::test(ManageOrder::class, ['record' => $order->getRouteKey()])
+            ->assertSee('Qué falta')
+            ->assertSee('Revisar cajas de envío')
+            ->assertSee("mountAction('envia_preparation')", false)
+            ->assertActionVisible('envia_quote')
+            ->assertActionVisible('envia_preparation');
+    }
+
     public function test_label_form_preselects_the_prepared_option(): void
     {
-        config(['envia.labels_enabled' => true]);
+        EnviaSetting::switchLabels(true, null);
         EnviaSetting::query()->first()->update([
             'sender_name' => 'IFIX', 'sender_phone' => '3312345678', 'sender_email' => 'envios@example.com',
             'sender_street' => 'Av. Vallarta', 'sender_number' => '100', 'sender_district' => 'Centro',

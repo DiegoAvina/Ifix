@@ -2,13 +2,16 @@
 
 namespace App\Services\Shipping;
 
+use App\Models\Shipping\VariantShippingVerification;
+
 /**
  * Pesos de producto por SKU de config/product_weights.php, con su estado
  * (verificado / estimado / por_verificar).
  *
  * unverified() dice si el peso que tiene HOY una variante es una de esas
- * estimaciones (mismo SKU y mismo peso). Si el personal captura otro peso
- * en el panel, ya no coincide y se toma como dato capturado.
+ * estimaciones (mismo SKU y mismo peso). Deja de serlo si el personal
+ * captura otro peso en el panel, o si marca "Peso y medidas verificados"
+ * en Producto → Envío (VariantShippingVerification, mientras no cambien).
  */
 class ProductWeightCatalog
 {
@@ -70,6 +73,11 @@ class ProductWeightCatalog
         $entry = $sku === '' ? null : ($this->entries()[$sku] ?? null);
 
         if (! $entry || $entry['status'] === self::VERIFIED) {
+            return null;
+        }
+
+        // Verificado en el panel (Producto → Envío) con los mismos datos de hoy.
+        if (VariantShippingVerification::currentFor($variant)) {
             return null;
         }
 

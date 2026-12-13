@@ -25,9 +25,9 @@ return [
 
     'token' => env('ENVIA_TOKEN'),
 
-    'base_url' => rtrim((string) env('ENVIA_BASE_URL', 'https://api-test.envia.com'), '/'),
+    'base_url' => rtrim((string) env('ENVIA_BASE_URL', 'https://api.envia.com'), '/'),
 
-    'queries_url' => rtrim((string) env('ENVIA_QUERIES_URL', 'https://queries.test.envia.com'), '/'),
+    'queries_url' => rtrim((string) env('ENVIA_QUERIES_URL', 'https://queries.envia.com'), '/'),
 
     'geocodes_url' => rtrim((string) env('ENVIA_GEOCODES_URL', 'https://geocodes.envia.com'), '/'),
 
@@ -41,13 +41,6 @@ return [
     'label_timeout' => (int) env('ENVIA_LABEL_TIMEOUT', 60),
 
     'connect_timeout' => 5,
-
-    /*
-    | Interruptor de seguridad: mientras sea false, generar y cancelar guías
-    | está bloqueado (no se consume saldo). Cotizar, rastrear y consultar
-    | paqueterías sí funcionan. Activarlo solo cuando todo esté probado.
-    */
-    'labels_enabled' => (bool) env('ENVIA_LABELS_ENABLED', false),
 
     'country' => 'MX',
 

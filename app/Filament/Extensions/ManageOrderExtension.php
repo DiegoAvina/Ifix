@@ -15,9 +15,12 @@ use App\Services\Shipping\Envia\EnviaClient;
 use App\Services\Shipping\Envia\EnviaLabelService;
 use App\Services\Shipping\Envia\EnviaRateService;
 use App\Services\Shipping\Envia\OrderPackageWeight;
+use App\Services\Shipping\Envia\OrderShippingOverview;
 use App\Services\Shipping\Envia\ShipmentPreparer;
+use App\Services\Shipping\Envia\ShippingFixLinks;
 use App\Services\Shipping\Envia\TrackingStatus;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\StaticAction;
 use Filament\Facades\Filament;
 use Filament\Forms;
@@ -46,7 +49,7 @@ class ManageOrderExtension extends ViewPageExtension
 {
     public function headerActions(array $actions): array
     {
-        return [
+        $all = [
             Action::make('free_shipping')
                 ->label('Aplicar envío gratis')
                 ->icon('heroicon-o-truck')
@@ -82,7 +85,7 @@ class ManageOrderExtension extends ViewPageExtension
                 )),
 
             Action::make('envia_quote')
-                ->label('Cotizar envío')
+                ->label('Cotizar a mano')
                 ->icon('heroicon-o-calculator')
                 ->color('info')
                 ->visible(fn (Order $record) => $this->staffCanManageOrders() && $this->canQuote($record))
@@ -149,20 +152,24 @@ class ManageOrderExtension extends ViewPageExtension
                 }),
 
             Action::make('envia_quote_results')
-                ->label('Cotizaciones de envío')
+                ->label('Ver cotizaciones')
                 ->icon('heroicon-o-table-cells')
                 ->color('gray')
                 ->visible(fn (Order $record) => $this->staffCanManageOrders() && EnviaQuote::query()->where('order_id', $record->id)->exists())
                 ->modalHeading('Cotizaciones de envío')
                 ->modalWidth('7xl')
                 ->modalContent(fn (Order $record) => view('filament.envia.quote-results', [
-                    'quotes' => EnviaQuote::query()->where('order_id', $record->id)->with('staff')->latest('id')->limit(20)->get(),
+                    'quotes' => $quotes = EnviaQuote::query()->where('order_id', $record->id)->with('staff')->latest('id')->limit(20)->get(),
+                    // Botones para la cotización más reciente (lo que falta HOY).
+                    'links' => ($latest = $quotes->first()) && ($latest->warnings || $latest->boxIsSimulated())
+                        ? app(ShippingFixLinks::class)->forOrder($record, $latest->warnings ?? [], $latest)
+                        : [],
                 ]))
                 ->modalSubmitAction(false)
                 ->modalCancelActionLabel('Cerrar'),
 
             Action::make('envia_label')
-                ->label('Generar guía')
+                ->label('Comprar guía')
                 ->icon('heroicon-o-ticket')
                 ->color('primary')
                 ->visible(fn (Order $record) => $this->staffCanManageOrders() && $this->canQuote($record) && ! $this->labels()->activeShipment($record))
@@ -188,7 +195,8 @@ class ManageOrderExtension extends ViewPageExtension
                             Forms\Components\Placeholder::make('blockers')
                                 ->label('Todavía no se puede generar la guía')
                                 ->content(new HtmlString('<ul style="list-style:disc;padding-left:1.25rem;color:#b91c1c">'
-                                    .collect($blockers)->map(fn ($b) => '<li>'.e($b).'</li>')->implode('').'</ul>')),
+                                    .collect($blockers)->map(fn ($b) => '<li>'.e($b).'</li>')->implode('').'</ul>'
+                                    .$this->fixLinksHtml($record, $blockers, EnviaQuote::query()->where('order_id', $record->id)->latest('id')->first()))),
                         ];
                     }
 
@@ -247,7 +255,7 @@ class ManageOrderExtension extends ViewPageExtension
                         Forms\Components\Placeholder::make('charge')
                             ->label('Se cobrará del saldo de Envia')
                             ->content(fn (Forms\Get $get) => new HtmlString('<strong style="font-size:1.25rem">'.e($price($get)).'</strong>'
-                                .(app(EnviaClient::class)->isSandbox() ? ' <span style="color:#b45309">(saldo de pruebas)</span>' : ''))),
+                                .(app(EnviaClient::class)->isSandbox() ? ' <span style="color:#b45309">(saldo de pruebas)</span>' : ' <span style="color:#dc2626;font-weight:700">(guía REAL: se cobra de tu saldo)</span>'))),
                         Forms\Components\Checkbox::make('confirm')
                             ->label(fn (Forms\Get $get) => 'Confirmo la compra de esta guía por '.$price($get).'.')
                             ->accepted()
@@ -282,7 +290,7 @@ class ManageOrderExtension extends ViewPageExtension
                 }),
 
             Action::make('envia_verify')
-                ->label('Verificar intento de guía')
+                ->label('Revisar si la guía se compró')
                 ->icon('heroicon-o-magnifying-glass')
                 ->color('warning')
                 ->visible(fn (Order $record) => $this->staffCanManageOrders() && $this->labels()->activeShipment($record)?->needsVerification())
@@ -363,7 +371,7 @@ class ManageOrderExtension extends ViewPageExtension
                 }),
 
             Action::make('envia_label_pdf')
-                ->label('Etiqueta')
+                ->label('Imprimir etiqueta')
                 ->icon('heroicon-o-printer')
                 ->color('gray')
                 ->visible(fn (Order $record) => $this->staffCanManageOrders() && $this->labels()->activeShipment($record)?->hasLabel())
@@ -371,7 +379,7 @@ class ManageOrderExtension extends ViewPageExtension
                 ->openUrlInNewTab(),
 
             Action::make('envia_preparation')
-                ->label(fn (Order $record) => $this->preparation($record) ? 'Preparación' : 'Preparar envío')
+                ->label(fn (Order $record) => $this->preparation($record) ? 'Cómo se eligió la paquetería' : 'Preparar envío')
                 ->icon('heroicon-o-cpu-chip')
                 ->color(fn (Order $record) => $this->preparation($record)?->statusColor() ?? 'gray')
                 ->visible(fn (Order $record) => $this->staffCanManageOrders() && $this->canQuote($record)
@@ -382,6 +390,9 @@ class ManageOrderExtension extends ViewPageExtension
                 ->modalContent(fn (Order $record) => view('filament.envia.preparation', [
                     'preparation' => $this->preparation($record),
                     'strategies' => EnviaSetting::STRATEGIES,
+                    'links' => ($p = $this->preparation($record)) && $p->review_reasons
+                        ? app(ShippingFixLinks::class)->forOrder($record, $p->review_reasons)
+                        : [],
                 ]))
                 ->modalSubmitActionLabel(fn (Order $record) => $this->preparation($record) ? 'Volver a preparar' : 'Preparar ahora')
                 ->modalSubmitAction(fn (StaticAction $action, Order $record) => $action->visible(! $this->labels()->activeShipment($record)))
@@ -403,7 +414,7 @@ class ManageOrderExtension extends ViewPageExtension
                 }),
 
             Action::make('envia_shipments')
-                ->label('Guías')
+                ->label('Historial de guías y rastreo')
                 ->icon('heroicon-o-clipboard-document-list')
                 ->color('gray')
                 ->visible(fn (Order $record) => $this->staffCanManageOrders() && EnviaShipment::query()->where('order_id', $record->id)->exists())
@@ -415,6 +426,22 @@ class ManageOrderExtension extends ViewPageExtension
                 ->modalSubmitAction(false)
                 ->modalCancelActionLabel('Cerrar'),
 
+        ];
+
+        // A la vista lo de todos los días (comprar guía, imprimir, revisar un
+        // intento); lo de consulta o a mano, en el menú "Más de envío".
+        $grouped = ['envia_preparation', 'envia_quote', 'envia_quote_results', 'envia_shipments'];
+        $main = array_filter($all, fn (Action $action) => ! in_array($action->getName(), $grouped, true));
+        $more = array_values(array_filter($all, fn (Action $action) => in_array($action->getName(), $grouped, true)));
+
+        return [
+            ...$main,
+            ActionGroup::make($more)
+                ->label('Más de envío')
+                ->icon('heroicon-m-chevron-down')
+                ->iconPosition('after')
+                ->color('gray')
+                ->button(),
             ...$actions,
         ];
     }
@@ -496,10 +523,21 @@ class ManageOrderExtension extends ViewPageExtension
         $html = e(rtrim(rtrim(number_format($weight['kg'], 3, '.', ''), '0'), '.') ?: '0').' kg';
 
         if ($warning = $weights->warning($weight)) {
-            $html .= '<div style="margin-top:.35rem;color:#b45309">⚠ '.e($warning).'</div>';
+            $html .= '<div style="margin-top:.35rem;color:#b45309">⚠ '.e($warning).'</div>'
+                .$this->fixLinksHtml($order, [$warning]);
         }
 
         return new HtmlString($html);
+    }
+
+    /**
+     * Botones a la página donde se corrige cada aviso (ShippingFixLinks).
+     */
+    private function fixLinksHtml(Order $order, array $messages = [], ?EnviaQuote $quote = null): string
+    {
+        return view('filament.envia.fix-links', [
+            'links' => app(ShippingFixLinks::class)->forOrder($order, $messages, $quote),
+        ])->render();
     }
 
     /**
@@ -537,8 +575,24 @@ class ManageOrderExtension extends ViewPageExtension
     {
         $shipment = fn (Order $record) => EnviaShipment::query()->where('order_id', $record->id)->latest('id')->first();
 
+        $prep = fn (Order $record) => $this->preparation($record);
+
+        // Bloque principal: qué sigue, qué falta y los pasos, en lenguaje simple.
+        $overview = Infolists\Components\Section::make('Envío')
+            ->compact()
+            ->visible(fn (Order $record) => $this->staffCanManageOrders() && ($record->shippingAddress !== null || $shipment($record) !== null))
+            ->schema([
+                Infolists\Components\ViewEntry::make('envia_overview')
+                    ->hiddenLabel()
+                    ->view('filament.envia.order-overview')
+                    ->state(fn (Order $record) => app(OrderShippingOverview::class)->forOrder($record, $prep($record), $shipment($record))),
+            ]);
+
+        // Detalle de la guía para consulta (cerrado por omisión).
         $section = Infolists\Components\Section::make('Guía de envío')
             ->compact()
+            ->collapsible()
+            ->collapsed()
             ->visible(fn (Order $record) => $shipment($record) !== null)
             ->schema([
                 Infolists\Components\TextEntry::make('envia_status')
@@ -591,39 +645,7 @@ class ManageOrderExtension extends ViewPageExtension
                     ->color('primary'),
             ]);
 
-        $prep = fn (Order $record) => $this->preparation($record);
-
-        $preparationSection = Infolists\Components\Section::make('Preparación de envío')
-            ->compact()
-            ->visible(fn (Order $record) => $prep($record) !== null && ! $shipment($record))
-            ->schema([
-                Infolists\Components\TextEntry::make('envia_preparation_status')
-                    ->hiddenLabel()
-                    ->badge()
-                    ->state(fn (Order $record) => $prep($record)?->statusLabel())
-                    ->color(fn (Order $record) => $prep($record)?->statusColor() ?? 'gray'),
-                Infolists\Components\TextEntry::make('envia_preparation_choice')
-                    ->label('Opción elegida')
-                    ->state(fn (Order $record) => ($o = $prep($record)?->selected_option)
-                        ? $o['carrierDescription'].' · '.$o['serviceDescription'].' · $'.number_format($o['totalPrice'], 2)
-                        : null)
-                    ->placeholder('—'),
-                Infolists\Components\TextEntry::make('envia_preparation_package')
-                    ->label('Paquete')
-                    ->state(fn (Order $record) => ($p = $prep($record)) && $p->box
-                        ? $p->box->name.' · '.rtrim(rtrim(number_format((float) $p->weight_kg, 3, '.', ''), '0'), '.').' kg'
-                        : null)
-                    ->placeholder('—'),
-                Infolists\Components\TextEntry::make('envia_preparation_reasons')
-                    ->hiddenLabel()
-                    ->state(fn (Order $record) => $prep($record)?->review_reasons)
-                    ->visible(fn (Order $record) => filled($prep($record)?->review_reasons))
-                    ->listWithLineBreaks()
-                    ->bulleted()
-                    ->color('warning'),
-            ]);
-
-        array_splice($schema, min(2, count($schema)), 0, [$section, $preparationSection]);
+        array_splice($schema, min(2, count($schema)), 0, [$overview, $section]);
 
         return $schema;
     }

@@ -66,6 +66,9 @@ class EnviaSetting extends Model
         'origin_branches',
         'notify_customers',
         'max_label_price',
+        'labels_enabled',
+        'labels_toggled_at',
+        'labels_toggled_by',
     ];
 
     protected $casts = [
@@ -80,6 +83,8 @@ class EnviaSetting extends Model
         'origin_branches' => 'array',
         'notify_customers' => 'boolean',
         'max_label_price' => 'float',
+        'labels_enabled' => 'boolean',
+        'labels_toggled_at' => 'datetime',
     ];
 
     protected static function booted(): void
@@ -120,6 +125,7 @@ class EnviaSetting extends Model
             'exclude_branch_pickup' => true,
             'max_label_price' => null,
             'notify_customers' => false,
+            'labels_enabled' => false,
         ]);
     }
 
@@ -248,6 +254,22 @@ class EnviaSetting extends Model
      *
      * @return string[] Etiquetas en español.
      */
+    /**
+     * Interruptor "Permitir comprar guías" del panel: guarda quién lo cambió
+     * y cuándo. Con el token real, las guías que se compren son reales.
+     */
+    public static function switchLabels(bool $enabled, ?string $by): self
+    {
+        $settings = static::query()->first() ?? static::current();
+        $settings->fill([
+            'labels_enabled' => $enabled,
+            'labels_toggled_at' => now(),
+            'labels_toggled_by' => $by,
+        ])->save();
+
+        return $settings;
+    }
+
     public function missingSenderFields(): array
     {
         return collect(self::SENDER_REQUIRED_FOR_LABELS)
