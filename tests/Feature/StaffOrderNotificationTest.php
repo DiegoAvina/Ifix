@@ -109,6 +109,60 @@ class StaffOrderNotificationTest extends TestCase
         Mail::assertQueued(OrderPaymentReceived::class, 1);
     }
 
+    public function test_store_mailboxes_from_env_always_get_the_new_order_notice(): void
+    {
+        Mail::fake();
+        config(['mail.order_notify' => ['Ventas@Tiendaifix.test', 'no-es-correo', 'admin@ifix.test']]);
+        $this->staff('admin@ifix.test', admin: true);
+        $order = $this->order();
+
+        $this->approve($order);
+
+        // Sin repetir al admin que también está en la lista, e ignorando lo que no es correo.
+        Mail::assertQueued(StaffNewOrder::class, fn ($mail) => $mail->hasTo('ventas@tiendaifix.test'));
+        Mail::assertQueued(StaffNewOrder::class, fn ($mail) => $mail->hasTo('admin@ifix.test'));
+        Mail::assertQueued(StaffNewOrder::class, 2);
+    }
+
+    public function test_store_mailbox_is_notified_even_without_staff(): void
+    {
+        Mail::fake();
+        config(['mail.order_notify' => ['ventas@tiendaifix.test']]);
+
+        $this->approve($this->order());
+
+        Mail::assertQueued(StaffNewOrder::class, fn ($mail) => $mail->hasTo('ventas@tiendaifix.test'));
+    }
+
+    public function test_mail_diagnostics_reports_stuck_queue_and_missing_scheduler(): void
+    {
+        config(['mail.default' => 'log', 'queue.default' => 'database']);
+        \Illuminate\Support\Facades\DB::table('jobs')->insert([
+            'queue' => 'default',
+            'payload' => json_encode(['displayName' => StaffNewOrder::class]),
+            'attempts' => 0,
+            'available_at' => now()->subHour()->timestamp,
+            'created_at' => now()->subHour()->timestamp,
+        ]);
+
+        $this->artisan('correos:diagnostico')
+            ->expectsOutputToContain('MAIL_MAILER=log')
+            ->expectsOutputToContain('Falta el cron')
+            ->expectsOutputToContain('Nadie está procesando la cola')
+            ->expectsOutputToContain('Nadie recibe el aviso de pedido nuevo')
+            ->assertFailed();
+
+        \Illuminate\Support\Facades\Cache::forever('scheduler.heartbeat', now()->toIso8601String());
+        $this->staff('admin@ifix.test', admin: true);
+        \Illuminate\Support\Facades\DB::table('jobs')->delete();
+        config(['mail.default' => 'array']);
+
+        $this->artisan('correos:diagnostico --enviar=prueba@ifix.test')
+            ->expectsOutputToContain('El scheduler corrió hace')
+            ->expectsOutputToContain('admin@ifix.test')
+            ->expectsOutputToContain('Enviado a prueba@ifix.test');
+    }
+
     public function test_repeated_notifications_do_not_email_staff_twice(): void
     {
         Mail::fake();

@@ -4,6 +4,23 @@ Marca cada casilla (`[x]`) al terminarla.
 
 ---
 
+## Correos en producción (no se están enviando) ⚠️
+
+> Al pagar un pedido se manda "pago recibido" al cliente y "pedido nuevo" al personal de Lunar con permiso de pedidos (y a `ORDER_NOTIFY_EMAILS`). Los correos van en cola: sin el scheduler, no sale ninguno.
+
+- [ ] Subir el código nuevo a producción
+- [ ] En el servidor de producción: `php artisan correos:diagnostico` y anotar las líneas con ✗
+- [ ] `.env`: `MAIL_MAILER=smtp`, datos SMTP de Hostinger, `MAIL_FROM_ADDRESS=ifixnotificaciones@tiendaifix.com`, `QUEUE_CONNECTION=database`
+- [ ] `.env`: `ORDER_NOTIFY_EMAILS=` con el buzón de ventas (recibe todos los avisos aunque no haya personal)
+- [ ] `php artisan config:clear`
+- [ ] Cron cada minuto: `* * * * * cd /ruta/del/proyecto && php artisan schedule:run >> /dev/null 2>&1` (o dejar corriendo `php artisan schedule:work` si es una PC/servidor propio)
+- [ ] `php artisan correos:diagnostico --enviar=tu@correo.com` → que llegue el correo de prueba
+- [ ] Si hay correos fallidos: corregir la causa y `php artisan queue:retry all`
+- [ ] En Lunar → Personal: a cada persona nueva que atienda pedidos, darle el permiso de pedidos (o admin) para que reciba los avisos
+- [ ] Hacer un pedido real de prueba y confirmar que llegan los dos correos (cliente y personal)
+
+---
+
 ## SEO: que Google encuentre a IFIX (búsquedas "ifix detallado", etc.)
 
 > El código ya está listo (schema de marca, H1, títulos, sitemap, robots). Lo que falta es configuración y altas en herramientas externas. Detalles en [config/seo.php](../config/seo.php).
@@ -12,10 +29,10 @@ Marca cada casilla (`[x]`) al terminarla.
 
 Mientras esto no esté, `robots.txt` responde `Disallow: /` y **Google no indexa nada**.
 
-- [ ] `APP_ENV=production`
-- [ ] `APP_DEBUG=false` (también es seguridad: con `true` los errores se muestran a cualquier visitante)
-- [ ] `APP_URL=https://tudominio.com` (dominio real, con https, sin `/` al final; hoy está `http://127.0.0.1:8000`)
-- [ ] Ejecutar `php artisan config:clear`
+- [ X] `APP_ENV=production`
+- [ X] `APP_DEBUG=false` (también es seguridad: con `true` los errores se muestran a cualquier visitante)
+- [ X] `APP_URL=https://tudominio.com` (dominio real, con https, sin `/` al final; hoy está `http://127.0.0.1:8000`)
+- [X ] Ejecutar `php artisan config:clear`
 - [ ] Comprobar `https://tudominio.com/robots.txt`: debe listar `Disallow: /carrito`, etc. y terminar con `Sitemap: https://tudominio.com/sitemap.xml`
 - [ ] Comprobar que `https://tudominio.com/sitemap.xml` abre y muestra URLs con el dominio real
 - [ ] Decidir si la tienda pública seguirá corriendo desde la PC de desarrollo (túnel Cloudflare) o desde otro servidor

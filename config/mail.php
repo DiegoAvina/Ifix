@@ -115,4 +115,21 @@ return [
         'name' => env('MAIL_FROM_NAME', env('APP_NAME', 'Laravel')),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Aviso de pedido nuevo al personal
+    |--------------------------------------------------------------------------
+    |
+    | Además del personal de Lunar que atiende pedidos (administradores o con
+    | permiso de pedidos), estas direcciones reciben SIEMPRE el aviso de
+    | pedido pagado: p. ej. el buzón de ventas de la tienda. Separadas por
+    | coma: ORDER_NOTIFY_EMAILS=ventas@tiendaifix.com,dueño@tiendaifix.com
+    |
+    */
+
+    'order_notify' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('ORDER_NOTIFY_EMAILS', '')),
+    ))),
+
 ];
