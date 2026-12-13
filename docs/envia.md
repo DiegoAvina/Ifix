@@ -17,7 +17,7 @@ Documentación oficial: https://docs.envia.com/docs/getting-started
 | 7 | Rastreo (webhook oficial + respaldo programado), estados "Enviado" y "Entregado" | ✅ Probado en sandbox con el respaldo; el aviso firmado se confirma en producción |
 | 8 | Avisos al cliente por correo ("Va en camino" y "Fue entregado") | ✅ Interruptor apagado por defecto; con guías de sandbox nunca se escribe al cliente |
 | 9 | Bloque "Envío" en "Mis pedidos" y en el detalle del pedido | ✅ Guías de sandbox solo visibles en local |
-| 10 | Panel de envíos (listado, costos, rentabilidad) | Pendiente |
+| 10 | Página "Envíos" del panel (listado, costos, rentabilidad, CSV) | ✅ Solo lectura |
 | 11 | Prueba completa en sandbox y documentación final | Pendiente |
 
 ## Decisiones
@@ -457,6 +457,21 @@ En **Mis pedidos** (`/mis-pedidos`) y en el **detalle del pedido** (`/checkout/c
 - **Seguridad:** el detalle ya verifica que el pedido sea del cliente (si no, 404); "Mis pedidos" solo lista los suyos.
 - **Sandbox:** en producción las guías de pruebas nunca se muestran; en local sí, con la marca "Guía de prueba".
 - Las clases nuevas de Tailwind requieren `npm run build` al desplegar (como siempre).
+
+## Página "Envíos" del panel (etapa 10)
+
+*Tienda en línea → Envíos* (`/lunar/envios`, `EnviaShipmentResource`). **Solo lectura**: no genera, no cancela y no consulta a Envia; lee lo guardado (`ShipmentReport`). Al abrir una fila se va al pedido.
+
+- **Columnas:** fecha (hora del centro de México), pedido, paquetería y servicio, guía, estado de la guía, rastreo (con "En revisión"), entrega (sucursal o recolección), **cobrado al cliente**, **costo Envia**, manejo (oculta por omisión), **costo real** y **margen** (verde/rojo). Las guías de sandbox dicen "Pruebas".
+- **Cálculo:**
+  - Cobrado al cliente = el envío **actual** del pedido (si se quitó el envío, -e).
+  - Costo Envia = lo que cobró Envia (`total_price`); si no se guardó, el precio cotizado, marcado "cotizado".
+  - Manejo = el costo de manejo guardado en la cotización de esa guía.
+  - Margen = cobrado − (Envia + manejo). Solo guías generadas.
+- **Filtros:** ambiente (por omisión el activo: en sandbox las de pruebas, en producción solo las reales), estado de la guía (por omisión "Generadas"; también "Por verificar en Envia" y "No generadas"), rastreo (sin recolectar, en tránsito, entregado, en revisión), paquetería y fechas.
+- **Resumen** (con los mismos filtros): guías generadas, gasto en Envia (+ manejo), cobrado a clientes, margen total y promedio, guías con pérdida, en revisión / por verificar (estos últimos en el ambiente elegido aunque el filtro de estado los oculte) y totales **por paquetería**.
+- **Descargar CSV:** lo filtrado, con BOM para Excel. Solo la referencia del pedido: **sin** nombre, dirección, teléfono ni correo del cliente.
+- **Permisos:** administradores y personal con `sales:manage-orders` o `settings` (los mismos que ven costos en el pedido).
 
 ## Pruebas con datos estimados (sandbox)
 

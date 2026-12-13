@@ -44,6 +44,7 @@ class AppServiceProvider extends ServiceProvider
                 \App\Filament\Resources\ShippingZoneResource::class,
                 \App\Filament\Resources\ShippingExtendedPostcodeResource::class,
                 \App\Filament\Resources\ShippingBoxResource::class,
+                \App\Filament\Resources\EnviaShipmentResource::class,
             ])
             ->pages([
                 \App\Filament\Pages\ShippingSettingsPage::class,
