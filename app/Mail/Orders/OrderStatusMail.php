@@ -36,6 +36,16 @@ abstract class OrderStatusMail extends Mailable
 
     abstract protected function viewName(): string;
 
+    /**
+     * Datos extra para la vista de cada correo.
+     *
+     * @return array<string, mixed>
+     */
+    protected function viewData(): array
+    {
+        return [];
+    }
+
     public function envelope(): Envelope
     {
         return new Envelope(
@@ -50,6 +60,7 @@ abstract class OrderStatusMail extends Mailable
             with: [
                 'summary' => app(OrderViewService::class)->map($this->order),
                 'orderUrl' => route('checkout.confirmation', $this->order->id),
+                ...$this->viewData(),
             ],
         );
     }

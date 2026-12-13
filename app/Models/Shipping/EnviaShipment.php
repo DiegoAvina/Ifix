@@ -63,6 +63,8 @@ class EnviaShipment extends Model
         'delivered_at',
         'tracked_at',
         'tracking_review',
+        'customer_dispatched_notified_at',
+        'customer_delivered_notified_at',
         'folio',
         'envia_shipment_id',
         'track_url',
@@ -98,6 +100,8 @@ class EnviaShipment extends Model
         'tracking_status_at' => 'datetime',
         'delivered_at' => 'datetime',
         'tracked_at' => 'datetime',
+        'customer_dispatched_notified_at' => 'datetime',
+        'customer_delivered_notified_at' => 'datetime',
     ];
 
     public function order(): BelongsTo
@@ -193,6 +197,50 @@ class EnviaShipment extends Model
         }
 
         return 'Recolección a domicilio: coordínala con la paquetería.';
+    }
+
+    /**
+     * Datos de rastreo para el correo al cliente: guía generada más reciente
+     * del pedido. El enlace de Envia solo si es https.
+     *
+     * @return array{carrier: string, number: string, url: ?string}|null
+     */
+    public static function customerTracking(int $orderId): ?array
+    {
+        $shipment = static::query()
+            ->where('order_id', $orderId)
+            ->where('status', self::GENERATED)
+            ->whereNotNull('tracking_number')
+            ->latest('id')
+            ->first();
+
+        if (! $shipment) {
+            return null;
+        }
+
+        $url = is_string($shipment->track_url) ? trim($shipment->track_url) : '';
+
+        return [
+            'carrier' => (string) ($shipment->option['carrierDescription'] ?? ucfirst($shipment->carrier)),
+            'number' => (string) $shipment->tracking_number,
+            'url' => str_starts_with(strtolower($url), 'https://') && filter_var($url, FILTER_VALIDATE_URL) ? $url : null,
+        ];
+    }
+
+    /**
+     * Avisos al cliente por correo (etapa 8), para el panel. Solo guías generadas.
+     */
+    public function customerNoticesSummary(): ?string
+    {
+        if (! $this->isGenerated()) {
+            return null;
+        }
+
+        $tz = config('app.timezone');
+        $at = fn ($date) => $date ? $date->timezone($tz)->format('d/m/Y H:i') : 'no';
+
+        return 'Enviado: '.$at($this->customer_dispatched_notified_at)
+            .' · Entregado: '.$at($this->customer_delivered_notified_at);
     }
 
     public function statusLabel(): string

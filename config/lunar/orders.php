@@ -96,8 +96,8 @@ return [
         ],
 
         // También lo pone el rastreo de Envia cuando la paquetería recoge
-        // el paquete (EnviaTrackingService), sin mandar este correo: los
-        // mailers de un estado solo salen al cambiarlo desde el panel.
+        // el paquete (EnviaTrackingService), que manda este correo al cliente
+        // (etapa 8). Desde el panel solo sale si se marca al cambiar el estado.
         'dispatched' => [
             'label' => 'Enviado',
             'mailers' => [App\Mail\Orders\OrderDispatched::class],
@@ -106,11 +106,11 @@ return [
         ],
 
         // Lo pone el rastreo de Envia cuando la paquetería reporta la
-        // entrega (EnviaTrackingService). Sin correo todavía (etapa 8).
+        // entrega (EnviaTrackingService), que avisa al cliente (etapa 8).
         'delivered' => [
             'label' => 'Entregado',
             'color' => '#059669',
-            'mailers' => [],
+            'mailers' => [App\Mail\Orders\OrderDelivered::class],
             'notifications' => [],
             'favourite' => true,
         ],

@@ -63,6 +63,7 @@ class EnviaSettingsPage extends Page implements HasForms
             'excluded_services' => [],
             'exclude_branch_delivery' => true,
             'exclude_branch_pickup' => true,
+            'notify_customers' => false,
         ]);
     }
 
@@ -136,6 +137,15 @@ class EnviaSettingsPage extends Page implements HasForms
                             ->splitKeys(['Tab', ','])
                             ->nestedRecursiveRules(['regex:/^[A-Za-z0-9_-]+(:[A-Za-z0-9_.-]+)?$/'])
                             ->columnSpanFull(),
+                    ]),
+
+                Forms\Components\Section::make('Avisos al cliente')
+                    ->description('Correos automáticos cuando el rastreo cambia el pedido: "Va en camino" (con paquetería, número de guía y enlace de rastreo) al recoger la paquetería el paquete, y "Fue entregado" al entregarse. Uno de cada tipo por pedido. Las incidencias no se avisan: quedan en revisión.')
+                    ->schema([
+                        Forms\Components\Toggle::make('notify_customers')
+                            ->label('Avisar al cliente por correo')
+                            ->helperText('Con guías de pruebas (sandbox) nunca se escribe al cliente, aunque esté encendido.')
+                            ->inline(false),
                     ]),
 
                 Forms\Components\Section::make('Remitente')
@@ -360,6 +370,9 @@ class EnviaSettingsPage extends Page implements HasForms
                 ? 'Sin sucursales de origen: los servicios "Sucursal a puerta" no se compran.'
                 : 'Sucursales de origen: '.$branches->map(fn (array $b, string $carrier) => ucfirst($carrier).' '.$b['code'].' ('.$b['name'].')')->implode(', ')
                     .(EnviaSetting::current()->exclude_branch_pickup ? '. Sus servicios "Sucursal a puerta" siguen excluidos de la selección automática (ver Selección automática).' : '. Sus servicios "Sucursal a puerta" se pueden elegir.'), true),
+            $line(EnviaSetting::current()->notify_customers
+                ? 'Avisos al cliente por correo encendidos ("Va en camino" y "Fue entregado")'.($envia->isSandbox() ? '; con guías de pruebas no se envían.' : '.')
+                : 'Avisos al cliente por correo apagados.', true),
             $line('Servicios aprendidos que requieren sucursal de origen (error 1127): '
                 .(($learned = EnviaSetting::current()->branch_required_services ?? []) ? implode(', ', $learned) : 'ninguno').'.', true),
         ]));

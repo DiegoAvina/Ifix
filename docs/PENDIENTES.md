@@ -94,5 +94,6 @@ Ayuda a que aparezca el panel de marca de IFIX en Google.
 - [ ] Elegir la sucursal (p. ej. GDL01) y confirmar su horario por teléfono: Envia no lo informa
 - [x] Validado en sandbox (13/12/2026): con `origin.branchCode` GDL01, Envia generó la guía Paquetexpress "Ocurre - domicilio" sin el error 1127 ($24.36 de prueba)
 - [ ] Al pasar a producción: configurar la sucursal elegida y apagar "Excluir servicios que requieren llevar el paquete a sucursal" (en local quedó encendido y sin sucursal)
+- [ ] Al pasar a producción: cuando la primera guía real confirme que el rastreo llega bien, encender "Avisar al cliente por correo" (Tienda en línea → Envia → Avisos al cliente; viene apagado)
 - [ ] Opción B: revisar las tarifas del checkout
 - [ ] Confirmar las tarifas con cotizaciones reales (las del sandbox no son reales)

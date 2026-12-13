@@ -15,7 +15,7 @@ Documentación oficial: https://docs.envia.com/docs/getting-started
 | 5 | Selección automática al confirmarse el pago (caja, cotización, paquetería) | ✅ |
 | 6 | Generación automática de guías (interruptor apagado, límites, revisión manual) | Pendiente |
 | 7 | Rastreo (webhook oficial + respaldo programado), estados "Enviado" y "Entregado" | ✅ Probado en sandbox con el respaldo; el aviso firmado se confirma en producción |
-| 8 | Notificaciones al cliente | Pendiente |
+| 8 | Avisos al cliente por correo ("Va en camino" y "Fue entregado") | ✅ Interruptor apagado por defecto; con guías de sandbox nunca se escribe al cliente |
 | 9 | "Mis envíos" en la cuenta del cliente | Pendiente |
 | 10 | Panel de envíos (listado, costos, rentabilidad) | Pendiente |
 | 11 | Prueba completa en sandbox y documentación final | Pendiente |
@@ -383,7 +383,7 @@ El botón **Probar** de Envia manda un aviso **sin firma**: `/webhooks/envia` lo
   - `Picked Up` o cualquier estado posterior en tránsito (`Shipped`, `Out for Delivery`, intentos de entrega…) → **"Enviado"** (`dispatched`), solo desde "Pago recibido". Así una recolección cuyo aviso se perdió queda cubierta por el siguiente. `Created`, `Pending` y `Out for Pickup` no cambian el pedido.
   - `Delivered` → **"Entregado"** (`delivered`), desde "Pago recibido" o "Enviado".
   - Con el pedido en otro estado (p. ej. cancelado o en revisión de pago) se registra el aviso y la guía queda **en revisión**, sin cambiar el pedido.
-  - Estos cambios **no envían correos** (los correos de Lunar solo salen desde el panel; avisos al cliente: etapa 8) ni vuelven a preparar el envío.
+  - Cuando el rastreo hace uno de estos cambios avisa al cliente por correo (ver "Avisos al cliente (etapa 8)"). No vuelve a preparar el envío.
 - **Revisión** (`tracking_review`, aviso en el pedido): `Canceled`, `Lost`, `Returned`, `Pickup at Office`, `Delivered at Origin`, `Damaged`, `Return problem`, `Address error`, `Undeliverable`, `Rejected`, `Partially Delivered` y cualquier estado fuera del catálogo. No tocan el pedido, pagos ni reembolsos. Se limpia cuando llega un estado normal.
 - Guías que no son de IFIX (o no generadas): el aviso se guarda como "sin envío asociado" y se responde 200.
 
@@ -421,6 +421,28 @@ Prueba autorizada de punta a punta con una guía de sandbox (Estafeta Metropolit
 - `/ship/generaltrack/` devuelve las fechas (`deliveredAt`) en hora del centro de México, no en UTC (p. ej. `12:18:50` para un cambio hecho a las `18:18:50` UTC). Por eso la hora del estado consultado es la de la consulta.
 - Paquetexpress "Ocurre - domicilio" (`ground_od`) rechaza la guía sin sucursal con el error 1127 ("Origin branch code is required for branch to home service").
 - Segunda excepción autorizada: con la sucursal de origen GDL01 configurada solo durante la prueba, Envia **aceptó** `origin.branchCode` y generó la guía `11168702760` (pedido local #3, caja SIMULADA Mediana, 0.85 kg, $24.36 de saldo de prueba, etiqueta PDF guardada). La guía guardó la sucursal y su bitácora; el correo de instrucciones ("[PRUEBA] Pedido 00000003: llevar a sucursal Paquetexpress GDL01", con la etiqueta adjunta) se generó pero no se envió (capturado en la prueba). Después se restauró la configuración local: sin sucursal y con la exclusión encendida.
+
+## Avisos al cliente (etapa 8)
+
+Correos automáticos al cliente cuando el **rastreo** cambia el estado del pedido (`CustomerShipmentNotifier`, llamado desde `EnviaTrackingService`):
+
+| Cambio | Correo | Contenido |
+|---|---|---|
+| "Pago recibido" → "Enviado" (la paquetería recogió el paquete, decisión D) | `OrderDispatched`: "Tu pedido X va en camino" | Paquetería, número de guía y botón "Rastrear mi paquete" con el enlace de Envia (`track_url`, solo si es https; si no, indica rastrear con el número de guía en la página de la paquetería), más el resumen del pedido. |
+| → "Entregado" | `OrderDelivered`: "Tu pedido X fue entregado" | Confirmación, ayuda si no lo recibió o llegó mal y resumen del pedido. |
+
+Reglas:
+
+- **Interruptor "Avisar al cliente por correo"** (Tienda en línea → Envia → Avisos al cliente, `envia_settings.notify_customers`): **apagado por defecto**. Apagado, la bitácora de la guía dice "no enviado: … está apagado".
+- **Sandbox:** con guías de pruebas (`envia_shipments.sandbox`) **nunca** se escribe al cliente, aunque el interruptor esté encendido. La bitácora dice "no enviado: guía de pruebas (sandbox)".
+- **Un solo correo de cada tipo por guía:** `customer_dispatched_notified_at` y `customer_delivered_notified_at`. El mismo estado por el webhook y por la consulta, o reintentos, no repiten el correo.
+- Solo cuando **el rastreo hizo el cambio**: si alguien ya puso el pedido en "Enviado" desde el panel, el rastreo no lo cambia y no manda "Va en camino". Si el pedido pasa directo de "Pago recibido" a "Entregado", solo sale "Fue entregado".
+- **Incidencias** (estados de revisión: dirección errónea, dañado, devuelto, extraviado…) **no se avisan al cliente**: quedan en revisión para que el equipo decida qué decirle.
+- Destinatario: el mismo que el aviso de pago (correo de facturación, si no el de envío, si no el de la cuenta). Sin correo: se registra en la bitácora y el pedido se actualiza igual.
+- En cola y después del commit. Si el correo falla, el rastreo se aplica igual y la bitácora dice "No se pudo mandar el aviso al cliente…"; los logs (`envia.customer_notice.*`) no incluyen el correo del cliente.
+- Desde el panel: "Entregado" también tiene su correo para mandarlo a mano al cambiar el estado, igual que los demás (solo sale si se marca). "Va en camino" mandado desde el panel también muestra la guía si existe.
+- **En el panel:** el pedido y la ventana **Guías** muestran "Avisos al cliente: Enviado: fecha · Entregado: no".
+- Para encenderlo en producción: primero confirmar con la primera guía real que el rastreo llega bien; luego encender el interruptor.
 
 ## Pruebas con datos estimados (sandbox)
 

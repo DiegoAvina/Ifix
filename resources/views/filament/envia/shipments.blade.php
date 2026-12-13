@@ -37,6 +37,9 @@
             @endif
 
             <div style="margin-top:.75rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.5rem 1.5rem;font-size:.875rem">
+                @if ($notices = $shipment->customerNoticesSummary())
+                    <div><div style="opacity:.6">Avisos al cliente</div>{{ $notices }}</div>
+                @endif
                 <div><div style="opacity:.6">Autorizó</div>{{ $shipment->staff ? trim($shipment->staff->first_name.' '.$shipment->staff->last_name) : '—' }}</div>
                 <div><div style="opacity:.6">Precio cotizado</div>{{ $money($shipment->quoted_price) }} {{ $shipment->currency }}</div>
                 <div><div style="opacity:.6">Cobrado por Envia</div>{{ $money($shipment->total_price) }}</div>

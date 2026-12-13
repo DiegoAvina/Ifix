@@ -23,6 +23,8 @@ use Lunar\Models\Order;
  *      recolectado o en tránsito  → "Enviado" (solo desde "Pago recibido");
  *      "Delivered"                → "Entregado" (desde pagado o enviado).
  *    En cualquier otro estado del pedido no se cambia: va a revisión.
+ *  - Cuando el rastreo hace uno de esos cambios, se avisa al cliente por
+ *    correo (CustomerShipmentNotifier, etapa 8). Las incidencias no.
  *  - Estados de alerta o no documentados → tracking_review (sin tocar
  *    pedido, pagos ni reembolsos).
  */
@@ -40,7 +42,10 @@ class EnviaTrackingService
     /** Guías por consulta a /ship/generaltrack/ (Envia limita cuántas: error 1129). */
     public const BATCH = 10;
 
-    public function __construct(private readonly EnviaClient $client) {}
+    public function __construct(
+        private readonly EnviaClient $client,
+        private readonly CustomerShipmentNotifier $customers,
+    ) {}
 
     /**
      * Registra y aplica un aviso. Devuelve el evento, o null si ya se había recibido.
@@ -175,8 +180,8 @@ class EnviaTrackingService
 
     /**
      * Decisión D: la paquetería recogió el paquete → el pedido pasa de
-     * "Pago recibido" a "Enviado". Guardar el estado no envía correos (los
-     * mailers de Lunar solo salen desde el panel; avisos al cliente: etapa 8).
+     * "Pago recibido" a "Enviado" y se avisa al cliente (etapa 8; los mailers
+     * de Lunar solo salen desde el panel, por eso se manda aquí).
      * Devuelve el motivo si no se pudo (va a revisión).
      */
     private function markOrderDispatched(EnviaShipment $shipment): ?string
@@ -197,6 +202,10 @@ class EnviaTrackingService
 
         $order->status = self::ORDER_DISPATCHED;
         $order->save();
+
+        // Etapa 8: solo cuando el rastreo hizo el cambio (no se repite si
+        // alguien ya lo cambió en el panel).
+        $this->customers->notify($shipment, $order, CustomerShipmentNotifier::DISPATCHED);
 
         return null;
     }
@@ -222,6 +231,8 @@ class EnviaTrackingService
 
         $order->status = self::ORDER_DELIVERED;
         $order->save();
+
+        $this->customers->notify($shipment, $order, CustomerShipmentNotifier::DELIVERED);
 
         return null;
     }

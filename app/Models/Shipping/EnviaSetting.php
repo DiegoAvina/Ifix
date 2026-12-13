@@ -64,6 +64,7 @@ class EnviaSetting extends Model
         'exclude_branch_pickup',
         'branch_required_services',
         'origin_branches',
+        'notify_customers',
         'max_label_price',
     ];
 
@@ -77,6 +78,7 @@ class EnviaSetting extends Model
         'exclude_branch_pickup' => 'boolean',
         'branch_required_services' => 'array',
         'origin_branches' => 'array',
+        'notify_customers' => 'boolean',
         'max_label_price' => 'float',
     ];
 
@@ -117,6 +119,7 @@ class EnviaSetting extends Model
             'exclude_branch_delivery' => true,
             'exclude_branch_pickup' => true,
             'max_label_price' => null,
+            'notify_customers' => false,
         ]);
     }
 

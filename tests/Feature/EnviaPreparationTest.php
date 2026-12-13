@@ -606,6 +606,7 @@ class EnviaPreparationTest extends TestCase
                 'exclude_branch_delivery' => false,
                 'exclude_branch_pickup' => false,
                 'max_label_price' => 250,
+                'notify_customers' => true,
                 'excluded_services' => ['UPS', 'paquetexpress:ground_do', 'ups'],
             ])
             ->call('save')
@@ -616,6 +617,7 @@ class EnviaPreparationTest extends TestCase
         $this->assertSame('balanced', $settings->selection_strategy);
         $this->assertFalse($settings->exclude_branch_delivery);
         $this->assertFalse($settings->exclude_branch_pickup);
+        $this->assertTrue($settings->notify_customers);
         // La preferencia apagada no habilita servicios sin sucursal de origen configurada.
         $this->assertNotNull($settings->branchPickupBlocker(['carrier' => 'paquetexpress', 'service' => 'ground_od', 'dropOff' => 'Sucursal a puerta']));
         $this->assertSame(250.0, $settings->max_label_price);

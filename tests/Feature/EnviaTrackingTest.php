@@ -226,7 +226,8 @@ class EnviaTrackingTest extends TestCase
         $this->send($body, ['id' => 'shu-98765-2'])->assertOk()->assertJson(['duplicate' => true]);
 
         $this->assertSame(1, EnviaTrackingEvent::query()->count());
-        $this->assertCount(1, $shipment->fresh()->events);
+        // Una sola entrada de rastreo (más la nota de que no se avisó al cliente: sandbox).
+        $this->assertCount(1, collect($shipment->fresh()->events)->filter(fn (array $e) => str_starts_with($e['message'], 'Rastreo:')));
     }
 
     public function test_a_late_older_notice_does_not_move_the_status_back(): void
@@ -277,7 +278,7 @@ class EnviaTrackingTest extends TestCase
         $this->send($this->body('Delivered', createdAt: '2026-12-13T18:00:00.000Z'))->assertOk();
         $this->assertSame('delivered', $shipment->order->fresh()->status);
 
-        // Ni "Enviado" ni "Entregado" mandan correos todavía (etapa 8) ni re-preparan el envío.
+        // Guía de pruebas (sandbox): no se escribe al cliente (etapa 8) ni se re-prepara el envío.
         Mail::assertNothingOutgoing();
         Queue::assertNothingPushed();
     }

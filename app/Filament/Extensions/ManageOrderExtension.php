@@ -568,6 +568,10 @@ class ManageOrderExtension extends ViewPageExtension
                     ->state(fn (Order $record) => $shipment($record)?->tracking_review)
                     ->visible(fn (Order $record) => filled($shipment($record)?->tracking_review))
                     ->color('warning'),
+                Infolists\Components\TextEntry::make('envia_customer_notices')
+                    ->label('Avisos al cliente')
+                    ->visible(fn (Order $record) => (bool) $shipment($record)?->isGenerated())
+                    ->state(fn (Order $record) => $shipment($record)?->customerNoticesSummary()),
                 Infolists\Components\TextEntry::make('envia_service')
                     ->label('Paquetería')
                     ->state(fn (Order $record) => ($s = $shipment($record))
