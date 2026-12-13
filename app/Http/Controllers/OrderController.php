@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\Order\OrderViewService;
+use App\Services\Shipping\Envia\CustomerShipmentView;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 use Lunar\Models\Order;
@@ -11,6 +12,7 @@ class OrderController extends Controller
 {
     public function __construct(
         protected OrderViewService $orderView,
+        protected CustomerShipmentView $shipmentView,
     ) {}
 
     /**
@@ -26,6 +28,8 @@ class OrderController extends Controller
 
         return view('checkout.orders', [
             'orders' => $orders->map(fn (Order $order) => $this->orderView->map($order)),
+            // Bloque "Envío" por pedido (etapa 9): solo lo guardado por el rastreo.
+            'shipments' => $this->shipmentView->forOrders($orders),
         ]);
     }
 
@@ -42,6 +46,7 @@ class OrderController extends Controller
 
         return view('checkout.confirmation', [
             'order' => $this->orderView->map($order),
+            'shipment' => $this->shipmentView->forOrder($order),
         ]);
     }
 }

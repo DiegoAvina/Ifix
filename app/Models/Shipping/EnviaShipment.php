@@ -214,15 +214,21 @@ class EnviaShipment extends Model
             ->latest('id')
             ->first();
 
-        if (! $shipment) {
-            return null;
-        }
+        return $shipment?->trackingForCustomer();
+    }
 
-        $url = is_string($shipment->track_url) ? trim($shipment->track_url) : '';
+    /**
+     * Paquetería, número de guía y enlace de rastreo de Envia (solo https).
+     *
+     * @return array{carrier: string, number: string, url: ?string}
+     */
+    public function trackingForCustomer(): array
+    {
+        $url = is_string($this->track_url) ? trim($this->track_url) : '';
 
         return [
-            'carrier' => (string) ($shipment->option['carrierDescription'] ?? ucfirst($shipment->carrier)),
-            'number' => (string) $shipment->tracking_number,
+            'carrier' => (string) ($this->option['carrierDescription'] ?? ucfirst($this->carrier)),
+            'number' => (string) $this->tracking_number,
             'url' => str_starts_with(strtolower($url), 'https://') && filter_var($url, FILTER_VALIDATE_URL) ? $url : null,
         ];
     }

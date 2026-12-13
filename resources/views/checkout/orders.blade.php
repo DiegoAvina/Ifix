@@ -90,6 +90,12 @@
                             @endforeach
                         </ul>
 
+                        @if ($shipments[$order->id] ?? null)
+                            <div class="border-t border-neutral-200 p-5 dark:border-white/10 sm:p-6">
+                                @include('checkout.partials.shipment', ['shipment' => $shipments[$order->id]])
+                            </div>
+                        @endif
+
                         <footer class="grid gap-4 border-t border-neutral-200 p-5 text-sm dark:border-white/10 sm:grid-cols-2 sm:p-6">
                             <div class="text-neutral-600 dark:text-neutral-400">
                                 @if ($shipTo)

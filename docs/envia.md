@@ -16,7 +16,7 @@ Documentación oficial: https://docs.envia.com/docs/getting-started
 | 6 | Generación automática de guías (interruptor apagado, límites, revisión manual) | Pendiente |
 | 7 | Rastreo (webhook oficial + respaldo programado), estados "Enviado" y "Entregado" | ✅ Probado en sandbox con el respaldo; el aviso firmado se confirma en producción |
 | 8 | Avisos al cliente por correo ("Va en camino" y "Fue entregado") | ✅ Interruptor apagado por defecto; con guías de sandbox nunca se escribe al cliente |
-| 9 | "Mis envíos" en la cuenta del cliente | Pendiente |
+| 9 | Bloque "Envío" en "Mis pedidos" y en el detalle del pedido | ✅ Guías de sandbox solo visibles en local |
 | 10 | Panel de envíos (listado, costos, rentabilidad) | Pendiente |
 | 11 | Prueba completa en sandbox y documentación final | Pendiente |
 
@@ -443,6 +443,20 @@ Reglas:
 - Desde el panel: "Entregado" también tiene su correo para mandarlo a mano al cambiar el estado, igual que los demás (solo sale si se marca). "Va en camino" mandado desde el panel también muestra la guía si existe.
 - **En el panel:** el pedido y la ventana **Guías** muestran "Avisos al cliente: Enviado: fecha · Entregado: no".
 - Para encenderlo en producción: primero confirmar con la primera guía real que el rastreo llega bien; luego encender el interruptor.
+
+## Envío en la cuenta del cliente (etapa 9)
+
+En **Mis pedidos** (`/mis-pedidos`) y en el **detalle del pedido** (`/checkout/confirmacion/{pedido}`) cada pedido muestra un bloque **"Envío"** (`CustomerShipmentView`, vista `checkout/partials/shipment`). Solo lee lo que guardó el rastreo: **no consulta a Envia**.
+
+- **Pagado y sin guía:** "Preparando tu pedido".
+- **Con guía:** paquetería, número de guía (con botón para copiarlo) y "Rastrear mi paquete" con el enlace de Envia (solo https; si no, indica rastrear con el número de guía).
+- **Avance en 4 pasos:** Preparando tu pedido → En camino (recolectado o en tránsito) → En reparto → Entregado, con fecha (hora del centro de México) y la ciudad cuando Envia la informa. Un paso posterior marca los anteriores aunque su aviso se haya perdido.
+- **Incidencia** (estado de revisión o guía en revisión): "Revisando tu envío" con el mensaje "Estamos revisando tu envío y te contactaremos." Nunca el detalle.
+- Solo pedidos en "Pago recibido", "Enviado" o "Entregado". Si un pedido se envió sin guía de Envia, basta su estado.
+- **El cliente nunca ve:** costos ni saldo, caja, peso, sucursal de origen, notas de revisión, bitácora, quién autorizó, intentos fallidos ni los textos de la paquetería.
+- **Seguridad:** el detalle ya verifica que el pedido sea del cliente (si no, 404); "Mis pedidos" solo lista los suyos.
+- **Sandbox:** en producción las guías de pruebas nunca se muestran; en local sí, con la marca "Guía de prueba".
+- Las clases nuevas de Tailwind requieren `npm run build` al desplegar (como siempre).
 
 ## Pruebas con datos estimados (sandbox)
 

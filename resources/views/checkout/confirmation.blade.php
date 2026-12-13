@@ -81,6 +81,12 @@
         </div>
 
 
+        @if ($shipment ?? null)
+            <div class="order-confirmation-card mt-10 rounded-2xl border border-outline-variant/30 bg-white p-6 text-on-surface">
+                @include('checkout.partials.shipment', ['shipment' => $shipment])
+            </div>
+        @endif
+
         <div class="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-2">
 
             <div class="order-confirmation-card rounded-2xl border border-outline-variant/30 bg-white p-6">
