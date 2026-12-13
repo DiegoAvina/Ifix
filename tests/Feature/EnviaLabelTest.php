@@ -7,7 +7,11 @@ use App\Models\Shipping\EnviaQuote;
 use App\Models\Shipping\EnviaSetting;
 use App\Models\Shipping\EnviaShipment;
 use App\Models\User;
+use App\Services\Shipping\Envia\EnviaClient;
 use App\Services\Shipping\Envia\EnviaLabelService;
+use App\Services\Shipping\Envia\PackageTrust;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -16,12 +20,12 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use InvalidArgumentException;
+use Livewire\Livewire;
 use Lunar\Admin\Filament\Resources\OrderResource\Pages\ManageOrder;
 use Lunar\Admin\Models\Staff;
 use Lunar\Models\Country;
 use Lunar\Models\Order;
 use Lunar\Models\OrderAddress;
-use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
@@ -58,7 +62,7 @@ class EnviaLabelTest extends TestCase
             'envia.labels_enabled' => true,
         ]);
 
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
 
         EnviaSetting::query()->create([
             'carriers' => ['dhl', 'fedex'],
@@ -118,6 +122,9 @@ class EnviaLabelTest extends TestCase
     {
         return EnviaQuote::query()->create([
             'order_id' => $order->id,
+            // Pedido con datos reales (pesos verificados, caja real).
+            'purpose' => EnviaQuote::PURPOSE_ORDER,
+            'data_trust' => PackageTrust::VERIFIED,
             'box' => ['name' => 'Mediana', 'length_cm' => 30, 'width_cm' => 20, 'height_cm' => 15, 'weight_kg' => 0.25],
             'weight_kg' => 1.25,
             'products_weight_kg' => 1,
@@ -309,7 +316,7 @@ class EnviaLabelTest extends TestCase
         Http::fake();
 
         try {
-            app(\App\Services\Shipping\Envia\EnviaClient::class)->generate(['shipment' => ['carrier' => 'dhl']]);
+            app(EnviaClient::class)->generate(['shipment' => ['carrier' => 'dhl']]);
             $this->fail('Se esperaba EnviaException.');
         } catch (EnviaException $e) {
             $this->assertSame(EnviaException::PRODUCTION_BLOCKED, $e->reason);
@@ -356,6 +363,36 @@ class EnviaLabelTest extends TestCase
 
         Http::assertNothingSent();
         $this->assertSame(0, EnviaShipment::query()->count());
+    }
+
+    public function test_labels_are_reserved_for_verified_data_and_real_boxes(): void
+    {
+        $this->fakeEnvia($this->generated());
+        $order = $this->order();
+        $service = app(EnviaLabelService::class);
+
+        // 1. Cotización de prueba (aunque se le pegue el pedido): nunca vigente ni comprable.
+        $test = $this->quote($order, ['purpose' => EnviaQuote::PURPOSE_TEST]);
+        $this->assertFalse($service->validQuotes($order)->contains('id', $test->id));
+        $this->assertRefused(fn () => $this->generate($order, $test), 'cotización de prueba');
+
+        // 2. Caja SIMULADA.
+        $simulated = $this->quote($order, ['box' => ['name' => 'Chica', 'length_cm' => 22, 'width_cm' => 15, 'height_cm' => 10, 'weight_kg' => 0.15, 'is_test' => true]]);
+        $this->assertRefused(fn () => $this->generate($order, $simulated), 'caja SIMULADA');
+        $this->assertContains($simulated->labelBlocker(), $service->blockers($order));
+
+        // 3. Datos estimados, incompletos o sin dato (cotizaciones anteriores a este cambio).
+        foreach ([PackageTrust::ESTIMATED, PackageTrust::INCOMPLETE, null] as $trust) {
+            $quote = $this->quote($order, ['data_trust' => $trust]);
+            $this->assertRefused(fn () => $this->generate($order, $quote), 'no están verificados');
+            $this->assertContains($quote->labelBlocker(), $service->blockers($order));
+        }
+
+        Http::assertNothingSent();
+        $this->assertSame(0, EnviaShipment::query()->count());
+
+        // Con datos verificados y caja real sí se permite (sandbox simulado).
+        $this->assertSame(EnviaShipment::GENERATED, $this->generate($order, $this->quote($order))->status);
     }
 
     public function test_needs_complete_sender_and_recipient(): void
@@ -410,7 +447,7 @@ class EnviaLabelTest extends TestCase
         ]);
 
         $row();
-        $this->expectException(\Illuminate\Database\QueryException::class);
+        $this->expectException(QueryException::class);
         $row();
     }
 

@@ -14,6 +14,7 @@ use App\Models\Shipping\ShippingBox;
 use App\Models\User;
 use App\Services\Payment\MercadoPagoService;
 use App\Services\Payment\PaymentWebhookService;
+use App\Services\Shipping\Envia\PackageTrust;
 use App\Services\Shipping\Envia\ShipmentPreparer;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoProductsSeeder;
@@ -435,7 +436,7 @@ class EnviaPreparationTest extends TestCase
         $preparation = $this->prepare($this->order());
 
         $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status);
-        $this->assertStringContainsString('Ninguna caja soporta el peso', $preparation->review_reasons[0]);
+        $this->assertStringContainsString('Ninguna caja soporta el paquete', $preparation->review_reasons[0]);
         Http::assertNothingSent();
     }
 
@@ -665,7 +666,7 @@ class EnviaPreparationTest extends TestCase
         $this->assertSame([], $preparation->decision['invalid_weights']);
     }
 
-    public function test_estimated_weight_quotes_but_never_leaves_the_order_ready(): void
+    public function test_estimated_weight_requires_physical_verification_without_quoting(): void
     {
         $this->fakeEnvia();
         $this->box();
@@ -673,16 +674,19 @@ class EnviaPreparationTest extends TestCase
 
         $preparation = $this->prepare($this->order());
 
-        $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status);
-        $this->assertStringStartsWith('Peso estimado, no verificado: Cera líquida (×2) [estimado]', $preparation->review_reasons[0]);
+        $this->assertSame(EnviaPreparation::NEEDS_VERIFICATION, $preparation->status);
+        $this->assertSame('Requiere verificación física', $preparation->statusLabel());
+        $this->assertSame(PackageTrust::ESTIMATED, $preparation->data_trust);
+        $this->assertStringStartsWith('Pesos y medidas estimados, no verificados: Cera líquida (×2) [estimado]', $preparation->review_reasons[0]);
+        $this->assertStringContainsString('envia:cotizar-prueba', $preparation->review_reasons[0]);
         $this->assertSame('estimado', $preparation->decision['estimated_weights'][0]['status']);
-        // Sí cotiza (información para el personal), pero no queda lista.
-        $this->assertNotNull($preparation->envia_quote_id);
-        $this->assertNotSame(EnviaPreparation::READY, $preparation->fresh()->status);
-        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/ship/generate'));
+        // Un dato estimado nunca entra a una cotización real.
+        $this->assertNull($preparation->envia_quote_id);
+        $this->assertNull($preparation->selected_option);
+        Http::assertNothingSent();
     }
 
-    public function test_weight_pending_verification_is_also_sent_to_review(): void
+    public function test_weight_pending_verification_also_requires_physical_verification(): void
     {
         $this->fakeEnvia();
         $this->box();
@@ -690,8 +694,26 @@ class EnviaPreparationTest extends TestCase
 
         $preparation = $this->prepare($this->order());
 
-        $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status);
+        $this->assertSame(EnviaPreparation::NEEDS_VERIFICATION, $preparation->status);
         $this->assertStringContainsString('[por verificar]', $preparation->review_reasons[0]);
+        Http::assertNothingSent();
+    }
+
+    public function test_verification_is_not_repeated_unless_forced(): void
+    {
+        $this->fakeEnvia();
+        $this->box();
+        config(['product_weights' => [$this->variant->sku => ['grams' => 400, 'status' => 'estimado']]]);
+        $order = $this->order();
+
+        $this->assertSame(1, $this->prepare($order)->runs);
+        $this->assertSame(1, $this->prepare($order)->runs);
+
+        // Ya verificado: el personal pide prepararlo de nuevo.
+        config(['product_weights' => [$this->variant->sku => ['grams' => 400, 'status' => 'verificado']]]);
+        $again = $this->prepare($order, force: true);
+        $this->assertSame(EnviaPreparation::READY, $again->status);
+        $this->assertSame(2, $again->runs);
     }
 
     public function test_verified_or_recaptured_weights_are_treated_as_real(): void
@@ -701,14 +723,84 @@ class EnviaPreparationTest extends TestCase
 
         // Verificado en el catálogo.
         config(['product_weights' => [$this->variant->sku => ['grams' => 400, 'status' => 'verificado']]]);
-        $this->assertSame(EnviaPreparation::READY, $this->prepare($this->order())->status);
+        $ready = $this->prepare($this->order());
+        $this->assertSame(EnviaPreparation::READY, $ready->status);
+        $this->assertSame(PackageTrust::VERIFIED, $ready->data_trust);
+        $this->assertSame(PackageTrust::VERIFIED, $ready->quote->data_trust);
 
         // Estimado en el catálogo, pero el personal capturó otro peso en el panel.
         config(['product_weights' => [$this->variant->sku => ['grams' => 380, 'status' => 'estimado']]]);
         $this->assertSame(EnviaPreparation::READY, $this->prepare($this->order())->status);
     }
 
-    public function test_every_product_of_the_real_catalog_is_sent_to_review(): void
+    // ── Cajas simuladas y medidas ───────────────────────────────────────
+
+    public function test_simulated_boxes_are_never_used_for_real_orders(): void
+    {
+        $this->fakeEnvia();
+        $this->box(['name' => 'Supuesta', 'is_test' => true]);
+
+        $preparation = $this->prepare($this->order());
+
+        $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status);
+        $this->assertStringContainsString('No hay cajas reales activas', $preparation->review_reasons[0]);
+        $this->assertSame(PackageTrust::INCOMPLETE, $preparation->data_trust);
+        Http::assertNothingSent();
+
+        // Con una caja real, se usa la real aunque la simulada sea más chica.
+        $real = $this->box(['name' => 'Real', 'length_cm' => 40, 'width_cm' => 30, 'height_cm' => 20]);
+        $preparation = $this->prepare($this->order());
+        $this->assertSame(EnviaPreparation::READY, $preparation->status);
+        $this->assertSame($real->id, $preparation->shipping_box_id);
+        $this->assertFalse($preparation->quote->boxIsSimulated());
+    }
+
+    public function test_estimated_data_without_real_boxes_lists_both_for_verification(): void
+    {
+        $this->fakeEnvia();
+        $this->box(['name' => 'Supuesta', 'is_test' => true]);
+        config(['product_weights' => [$this->variant->sku => ['grams' => 400, 'status' => 'estimado']]]);
+
+        $preparation = $this->prepare($this->order());
+
+        $this->assertSame(EnviaPreparation::NEEDS_VERIFICATION, $preparation->status);
+        $this->assertCount(2, $preparation->review_reasons);
+        $this->assertStringContainsString('No hay cajas reales activas', $preparation->review_reasons[1]);
+        Http::assertNothingSent();
+    }
+
+    public function test_box_must_fit_the_product_dimensions(): void
+    {
+        $this->fakeEnvia();
+        // Botella de 1 L parada: 27 cm de alto.
+        $this->variant->update(['length_value' => 8, 'width_value' => 8, 'height_value' => 27, 'length_unit' => 'cm', 'width_unit' => 'cm', 'height_unit' => 'cm']);
+        $this->box(['name' => 'Chica', 'length_cm' => 22, 'width_cm' => 15, 'height_cm' => 10, 'max_weight_kg' => 2]);
+        $this->box(['name' => 'Mediana', 'length_cm' => 30, 'width_cm' => 20, 'height_cm' => 15, 'max_weight_kg' => 5]);
+
+        $preparation = $this->prepare($this->order());
+
+        $this->assertSame('Mediana', $preparation->box->name);
+        $why = collect($preparation->decision['boxes'])->mapWithKeys(fn ($b) => [explode(' · ', $b['box'])[0] => $b['why']]);
+        $this->assertSame('un producto (27 × 8 × 8 cm) no cabe en 22 × 15 × 10 cm', $why['Chica']);
+        $this->assertEquals(['volume_cm3' => 3456, 'sides_cm' => [27, 8, 8]], $preparation->decision['products_size']);
+    }
+
+    public function test_box_must_have_room_for_the_volume_of_all_products(): void
+    {
+        $this->fakeEnvia();
+        // 2 piezas de 20 × 10 × 10 = 4,000 cm³; una caja de 4,500 cm³ solo admite 3,600 (80 %).
+        $this->variant->update(['length_value' => 20, 'width_value' => 10, 'height_value' => 10, 'length_unit' => 'cm', 'width_unit' => 'cm', 'height_unit' => 'cm']);
+        $this->box(['name' => 'Justa', 'length_cm' => 30, 'width_cm' => 15, 'height_cm' => 10, 'max_weight_kg' => 5]);
+        $this->box(['name' => 'Holgada', 'length_cm' => 30, 'width_cm' => 20, 'height_cm' => 15, 'max_weight_kg' => 5]);
+
+        $preparation = $this->prepare($this->order());
+
+        $this->assertSame('Holgada', $preparation->box->name);
+        $why = collect($preparation->decision['boxes'])->mapWithKeys(fn ($b) => [explode(' · ', $b['box'])[0] => $b['why']]);
+        $this->assertStringContainsString('los productos ocupan 4000 cm³ y caben 3600 cm³', $why['Justa']);
+    }
+
+    public function test_every_product_of_the_real_catalog_requires_physical_verification(): void
     {
         $this->fakeEnvia();
         $this->box(['max_weight_kg' => 10]);
@@ -727,13 +819,15 @@ class EnviaPreparationTest extends TestCase
 
             $preparation = $this->prepare($this->order());
 
-            $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status, $sku);
-            $this->assertStringStartsWith('Peso estimado, no verificado', $preparation->review_reasons[0], $sku);
+            $this->assertSame(EnviaPreparation::NEEDS_VERIFICATION, $preparation->status, $sku);
+            $this->assertStringStartsWith('Pesos y medidas estimados, no verificados', $preparation->review_reasons[0], $sku);
             $this->assertSame($entry['status'], $preparation->decision['estimated_weights'][0]['status'], $sku);
+            $this->assertSame(PackageTrust::ESTIMATED, $preparation->data_trust, $sku);
         }
 
         $this->assertSame(0, EnviaPreparation::query()->where('status', EnviaPreparation::READY)->count());
-        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/ship/generate'));
+        // Ni siquiera se cotiza: los estimados solo van a cotizaciones de prueba.
+        Http::assertNothingSent();
         $this->assertSame(0, EnviaShipment::query()->count());
     }
 }

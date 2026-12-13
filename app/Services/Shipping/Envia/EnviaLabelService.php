@@ -86,16 +86,22 @@ class EnviaLabelService
                 : 'Hay un intento de guía sin confirmar: verifícalo en Envia antes de intentar otro.';
         }
 
-        if (! $this->latestValidQuote($order)) {
+        $latest = $this->latestValidQuote($order);
+
+        if (! $latest) {
             $blockers[] = 'No hay una cotización vigente con precios. Cotiza el envío (vale '.config('envia.quote_valid_hours').' h).';
+        } elseif ($blocker = $latest->labelBlocker()) {
+            $blockers[] = $blocker;
         }
 
         return $blockers;
     }
 
     /**
-     * Cotizaciones con las que se puede comprar: del mismo ambiente,
-     * recientes, con precios y al C.P. actual del pedido.
+     * Cotizaciones vigentes del pedido: del mismo ambiente, recientes, con
+     * precios y al C.P. actual del pedido. Nunca las de prueba. Que esté
+     * vigente no basta para comprar: guard() exige además datos verificados
+     * y caja real (EnviaQuote::labelBlocker()).
      *
      * @return Collection<int, EnviaQuote>
      */
@@ -105,6 +111,7 @@ class EnviaLabelService
 
         return EnviaQuote::query()
             ->where('order_id', $order->id)
+            ->where('purpose', EnviaQuote::PURPOSE_ORDER)
             ->where('sandbox', $this->envia->isSandbox())
             ->where('created_at', '>=', now()->subHours(config('envia.quote_valid_hours')))
             ->latest('id')
@@ -237,6 +244,11 @@ class EnviaLabelService
     {
         if ($quote->order_id !== $order->id) {
             throw new InvalidArgumentException('La cotización no pertenece a este pedido.');
+        }
+
+        // Prueba, caja SIMULADA o datos no verificados: nunca se compra.
+        if ($blocker = $quote->labelBlocker()) {
+            throw new InvalidArgumentException($blocker);
         }
 
         if (! $this->envia->labelsAllowed()) {

@@ -33,18 +33,36 @@ class OrderPackageWeight
      */
     public function forOrder(Order $order): array
     {
-        $default = (float) ShippingSetting::current()->default_item_weight_kg;
         // Solo líneas físicas: la de envío apunta a ShippingOption, que no es un modelo.
         $lines = $order->lines->where('type', 'physical')->values();
         $lines->loadMissing('purchasable');
 
-        $kg = 0.0;
-        $missing = $invalid = $estimated = [];
+        return $this->forItems($lines->map(fn ($line) => [
+            'variant' => $line->purchasable,
+            'quantity' => (int) $line->quantity,
+            'name' => (string) ($line->description ?: 'Producto'),
+        ])->all());
+    }
 
-        foreach ($lines as $line) {
-            $quantity = (int) $line->quantity;
-            $name = (string) ($line->description ?: 'Producto');
-            $variant = $line->purchasable;
+    /**
+     * Lo mismo para una lista de productos sin pedido (cotizaciones de prueba).
+     *
+     * @param  iterable<array{variant: mixed, quantity: int, name: string}>  $items
+     */
+    public function forItems(iterable $items): array
+    {
+        $default = (float) ShippingSetting::current()->default_item_weight_kg;
+
+        $kg = 0.0;
+        $volume = 0.0;
+        // Lado más grande, mediano y chico entre todos los productos (cada uno ordenado de mayor a menor).
+        $sides = [0.0, 0.0, 0.0];
+        $missing = $invalid = $estimated = $noSize = [];
+
+        foreach ($items as $item) {
+            $quantity = (int) $item['quantity'];
+            $name = (string) $item['name'];
+            $variant = $item['variant'];
             $weight = CartWeightCalculator::variantWeight($variant);
 
             if ($weight['status'] === CartWeightCalculator::MISSING) {
@@ -56,6 +74,14 @@ class OrderPackageWeight
             }
 
             $kg += ($weight['kg'] ?? $default) * $quantity;
+
+            if ($cm = self::variantCm($variant)) {
+                $volume += $cm[0] * $cm[1] * $cm[2] * $quantity;
+                rsort($cm);
+                $sides = [max($sides[0], $cm[0]), max($sides[1], $cm[1]), max($sides[2], $cm[2])];
+            } else {
+                $noSize[] = ['name' => $name, 'quantity' => $quantity];
+            }
         }
 
         return [
@@ -64,7 +90,36 @@ class OrderPackageWeight
             'missing' => $missing,
             'invalid' => $invalid,
             'estimated' => $estimated,
+            // Medidas: solo si TODOS los productos las tienen; si no, la caja se elige solo por peso.
+            'size' => $noSize === [] && $volume > 0 ? ['volume_cm3' => round($volume, 1), 'sides_cm' => $sides] : null,
+            'no_size' => $noSize,
         ];
+    }
+
+    private const LENGTH_TO_CM = ['mm' => 0.1, 'cm' => 1.0, 'm' => 100.0, 'in' => 2.54, 'ft' => 30.48];
+
+    /**
+     * [largo, ancho, alto] de la variante en cm; null si falta alguna medida
+     * o su unidad no es de longitud.
+     *
+     * @return ?array{0: float, 1: float, 2: float}
+     */
+    public static function variantCm(mixed $variant): ?array
+    {
+        $cm = [];
+
+        foreach (['length', 'width', 'height'] as $side) {
+            $value = (float) ($variant?->{"{$side}_value"} ?? 0);
+            $unit = strtolower(trim((string) ($variant?->{"{$side}_unit"} ?? '')));
+
+            if ($value <= 0 || ! isset(self::LENGTH_TO_CM[$unit])) {
+                return null;
+            }
+
+            $cm[] = $value * self::LENGTH_TO_CM[$unit];
+        }
+
+        return $cm;
     }
 
     /**

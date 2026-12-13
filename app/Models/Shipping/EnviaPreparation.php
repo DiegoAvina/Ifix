@@ -13,7 +13,10 @@ use Lunar\Models\Order;
  *
  *  pending      → en cola.
  *  quoting      → consultando a Envia.
- *  ready        → hay caja, cotización y opción elegida.
+ *  ready        → hay caja real, datos verificados, cotización y opción
+ *                 elegida: "Listo para generar guía".
+ *  needs_verification → pesos o medidas estimados: no se cotiza hasta
+ *                 pesar y medir ("Requiere verificación física").
  *  needs_review → faltan datos o algo no cuadra: lo revisa el personal.
  *  failed       → error técnico (p. ej. Envia sin respuesta); se reintenta.
  *  skipped      → no aplica (cancelado, sin productos físicos, ya tiene guía).
@@ -31,6 +34,8 @@ class EnviaPreparation extends Model
 
     public const NEEDS_REVIEW = 'needs_review';
 
+    public const NEEDS_VERIFICATION = 'needs_verification';
+
     public const FAILED = 'failed';
 
     public const SKIPPED = 'skipped';
@@ -38,6 +43,7 @@ class EnviaPreparation extends Model
     protected $fillable = [
         'order_id',
         'status',
+        'data_trust',
         'envia_quote_id',
         'shipping_box_id',
         'weight_kg',
@@ -84,6 +90,7 @@ class EnviaPreparation extends Model
             self::QUOTING => 'Cotizando…',
             self::READY => 'Listo para generar guía',
             self::NEEDS_REVIEW => 'Requiere revisión',
+            self::NEEDS_VERIFICATION => 'Requiere verificación física',
             self::FAILED => 'Error, se reintentará',
             self::SKIPPED => 'No aplica',
             default => $this->status,
@@ -94,7 +101,7 @@ class EnviaPreparation extends Model
     {
         return match ($this->status) {
             self::READY => 'success',
-            self::NEEDS_REVIEW => 'warning',
+            self::NEEDS_REVIEW, self::NEEDS_VERIFICATION => 'warning',
             self::FAILED => 'danger',
             self::PENDING, self::QUOTING => 'info',
             default => 'gray',

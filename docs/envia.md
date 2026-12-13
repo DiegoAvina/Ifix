@@ -233,16 +233,19 @@ El flujo de pagos no se modificó: el observer escucha el cambio de estado del p
 
 | Estado | Significado |
 |---|---|
-| Listo para generar guía | Caja, cotización y opción elegida. La guía se genera en la etapa 6 (o a mano con "Generar guía", que ya preselecciona esta opción). |
+| Listo para generar guía | **Solo con datos verificados y caja real**: caja, cotización y opción elegida. La guía se genera en la etapa 6 (o a mano con "Generar guía", que ya preselecciona esta opción). |
+| Requiere verificación física | Algún producto tiene peso/medidas **estimados** (ver *Pesos de producto*). **No se cotiza**: dice qué pesar y medir (y si faltan cajas reales). |
 | Requiere revisión | Faltan datos o no hay opción válida; se explica el motivo. **No se cotiza** con datos poco confiables. |
 | Error, se reintentará | Envia falló (token, conexión); la cola reintenta. |
 | No aplica | No pagado, cancelado, sin productos físicos o ya tiene guía. |
 
-**Va a revisión** cuando: algún producto no tiene peso capturado (el peso por omisión **no** se toma como real), su unidad de peso es inválida (vacía, desconocida o de longitud), su peso es una estimación no verificada (ver *Pesos de producto*), ninguna caja activa soporta el peso o no tiene "peso máximo" capturado, el C.P. no existe, no hay token o paqueterías, ninguna opción cumple los criterios, o la cotización trae advertencias.
+**Va a revisión** cuando: algún producto no tiene peso capturado (el peso por omisión **no** se toma como real), su unidad de peso es inválida (vacía, desconocida o de longitud), ninguna caja **real** activa soporta el paquete o no tiene "peso máximo" capturado, el C.P. no existe, no hay token o paqueterías, ninguna opción cumple los criterios, o la cotización trae advertencias.
+
+Cada preparación y cotización guarda la **confianza de los datos** (`data_trust`, `PackageTrust`): `verificado` (pesos reales y caja real), `estimado` (algún peso/medida estimado o caja SIMULADA) o `incompleto` (falta un peso, unidad inválida o sin caja). Se muestra como insignia en el panel.
 
 ### Caja
 
-La más chica (largo × ancho × alto) entre las activas **con peso máximo capturado** cuyo máximo ≥ productos + caja vacía. Sin peso máximo no se puede saber si aguanta: se descarta (no se supone). Un paquete por pedido.
+La más chica (largo × ancho × alto) entre las **reales** activas **con peso máximo capturado** cuyo máximo ≥ productos + caja vacía. Sin peso máximo no se puede saber si aguanta: se descarta (no se supone). Si todos los productos tienen medidas, además: cada producto debe caber (sus lados, de mayor a menor, contra los de la caja) y el volumen de los productos no puede pasar el 80 % de la caja (espacio para relleno). Un paquete por pedido. Las cajas SIMULADAS nunca se usan en pedidos reales.
 
 ### Criterios (Tienda en línea → Envia → Selección automática)
 
@@ -285,7 +288,7 @@ php artisan envia:preparar --pendientes  # encola pagados de 14 días sin prepar
 
 **Variantes nuevas en gramos.** La migración `2026_12_15_000000_change_default_weight_unit_on_product_variants` cambia **solo el valor por omisión** de `weight_unit` de `mm` a `g` (`alter table lunar_product_variants modify weight_unit varchar(255) null default 'g'`). No modifica registros existentes ni las unidades de largo, ancho, alto o volumen; el `down()` regresa el valor por omisión a `mm`. Las variantes ya creadas conservan su unidad (las que tengan `mm` siguen así hasta que el personal elija una unidad de masa). Al duplicar una variante (opciones de producto), Lunar copia la unidad de la original.
 
-**Pesos estimados.** `config/product_weights.php` lista por SKU el peso (gramos, producto + envase), las medidas (`[largo, ancho, alto]` en cm, producto parado) y un estado que vale para ambos: `verificado` (pesado y medido), `estimado` (sacado del título y la foto) o `por_verificar` (estimación con poca confianza). Hoy los 26 productos están como `estimado` (21) o `por_verificar` (5), con estimaciones del 13/12/2026; ninguno está verificado. El comando nunca cambia el estado: se pone `verificado` a mano. Mientras una variante tenga **exactamente** un peso no verificado de esa lista, la preparación cotiza pero deja el pedido en **revisión** ("Peso estimado, no verificado"): una estimación nunca deja un pedido listo ni habilita la generación automática de guías. Al pesar un producto, cambia su valor y pon `verificado`; si el personal captura otro peso en el panel, deja de coincidir y se toma como dato capturado.
+**Pesos estimados.** `config/product_weights.php` lista por SKU el peso (gramos, producto + envase), las medidas (`[largo, ancho, alto]` en cm, producto parado) y un estado que vale para ambos: `verificado` (pesado y medido), `estimado` (sacado del título y la foto) o `por_verificar` (estimación con poca confianza). Hoy los 26 productos están como `estimado` (21) o `por_verificar` (5), con estimaciones del 13/12/2026; ninguno está verificado. El comando nunca cambia el estado: se pone `verificado` a mano. Mientras una variante tenga **exactamente** un peso no verificado de esa lista, la preparación de un pedido real queda en **"Requiere verificación física"** sin cotizar: una estimación nunca entra a una cotización real, nunca deja un pedido listo ni habilita guías. Los estimados solo se usan en cotizaciones de prueba (ver *Pruebas con datos estimados*). Al pesar un producto, cambia su valor y pon `verificado`; si el personal captura otro peso en el panel, deja de coincidir y se toma como dato capturado.
 
 ```
 php artisan productos:pesos --simular    # muestra peso y medidas actuales → nuevos por SKU, sin tocar nada
@@ -293,9 +296,34 @@ php artisan productos:pesos              # aplica (solo peso en g, medidas en cm
 php artisan productos:pesos --sku=IFX-AXID-1L --simular
 ```
 
+## Pruebas con datos estimados (sandbox)
+
+Para seguir desarrollando sin productos ni cajas físicas. **El mismo flujo** que un pedido real (`OrderPackageWeight` → `BoxSelector` → `EnviaRateService` → `CarrierSelector`), pero a partir de un **escenario** (SKUs + cantidades + C.P.) en vez de un pedido (`PackageRequest`), y solo en el sandbox.
+
+**Cajas SIMULADAS** (`shipping_boxes.is_test`). Se marcan en *Tienda en línea → Cajas de envío* ("Caja SIMULADA (solo pruebas)"); en el panel llevan la insignia roja **SIMULADA** y su nombre se muestra como "SIMULADA · …". Las tres propuestas (22×15×10 cm / 0.15 kg / máx. 2 kg, 30×20×15 / 0.30 / 5, 40×30×20 / 0.50 / 10) se crean con `php artisan envia:cajas-simuladas` (`--simular` para ver sin crear; no duplica ni toca cajas reales). Medidas y pesos **supuestos**.
+
+```
+php artisan envia:cotizar-prueba --sku=IFX-AXID-1L:2 --sku=IFX-NANO-500 --cp=44720
+php artisan envia:cotizar-prueba --matriz --cp=44720 --cp=64000   # pedidos típicos
+php artisan envia:cotizar-prueba --todos-los-sku --cp=44720       # cada SKU solo
+php artisan envia:cotizar-prueba --matriz --estrategia=fastest    # otro criterio, sin cambiar el panel
+```
+
+Por escenario muestra y guarda: estado ("Listo para cotización de prueba" o qué falta; nunca inventa pesos), caja elegida (reales y simuladas) y por qué se descartaron las otras, comparación de paqueterías con precio/días/puntuación y descartadas con su motivo, errores por paquetería, y **costos**: precio de Envia + manejo contra **lo que cobraría el checkout** por ese peso y C.P. (`ShippingRateCalculator`, solo lectura) → margen. Máximo `--max` (30) escenarios × C.P. por corrida.
+
+**Registro:** `envia_quotes` con `purpose = test`, sin pedido, `data_trust`, `scenario` (SKUs, cantidades, C.P.) y `decision` (cajas, criterio, candidatas, descartadas, costos).
+
+**Tres candados contra guías** (`EnviaLabelService::guard()` + `EnviaQuote::labelBlocker()`, además de producción bloqueada y `ENVIA_LABELS_ENABLED`):
+
+1. Una cotización de prueba nunca es vigente para un pedido (`validQuotes()` solo toma `purpose = order`) ni se puede comprar.
+2. Una cotización con caja SIMULADA se rechaza.
+3. Una cotización con datos no verificados (`estimado`, `incompleto` o sin dato) se rechaza, también al **generar a mano** desde el panel; el motivo aparece en los bloqueos del pedido.
+
+El modo prueba se niega a correr si `ENVIA_BASE_URL` no es el sandbox. No genera guías ni gasta saldo.
+
 ## Pruebas
 
-`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
+`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
 
 ## Puntos de la documentación por confirmar en sandbox
 

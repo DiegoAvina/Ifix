@@ -12,6 +12,9 @@
     <div style="display:flex;flex-direction:column;gap:1rem;font-size:.875rem">
         <div style="display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;align-items:center">
             <x-filament::badge :color="$preparation->statusColor()">{{ $preparation->statusLabel() }}</x-filament::badge>
+            @if ($preparation->data_trust)
+                <x-filament::badge :color="\App\Services\Shipping\Envia\PackageTrust::color($preparation->data_trust)">{{ \App\Services\Shipping\Envia\PackageTrust::label($preparation->data_trust) }}</x-filament::badge>
+            @endif
             @if ($preparation->strategy)
                 <span><span style="opacity:.6">Criterio</span> {{ $strategies[$preparation->strategy] ?? $preparation->strategy }}</span>
             @endif

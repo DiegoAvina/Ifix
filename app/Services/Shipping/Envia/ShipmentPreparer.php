@@ -6,6 +6,7 @@ use App\Exceptions\Shipping\EnviaException;
 use App\Models\Shipping\EnviaPreparation;
 use App\Models\Shipping\EnviaSetting;
 use App\Models\Shipping\EnviaShipment;
+use App\Services\Shipping\ProductWeightCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
@@ -20,7 +21,10 @@ use Lunar\Models\Order;
  *
  * Con datos poco confiables no cotiza: queda "requiere revisión" con el
  * motivo (p. ej. productos sin peso capturado; nunca se toma el peso por
- * omisión como real).
+ * omisión como real). Con pesos/medidas estimados queda "requiere
+ * verificación física", también sin cotizar: los datos estimados solo se
+ * usan en cotizaciones de prueba (envia:cotizar-prueba). Solo considera
+ * cajas reales; "listo para generar guía" exige datos verificados.
  *
  * Una preparación por pedido (índice único). Si ya está lista o en
  * revisión no se repite, salvo que el personal la pida de nuevo ($force).
@@ -84,7 +88,7 @@ class ShipmentPreparer
 
             $busy = $preparation->status === EnviaPreparation::QUOTING
                 && $preparation->updated_at?->gt(now()->subMinutes(self::STALE_QUOTING_MINUTES));
-            $done = in_array($preparation->status, [EnviaPreparation::READY, EnviaPreparation::NEEDS_REVIEW, EnviaPreparation::SKIPPED], true);
+            $done = in_array($preparation->status, [EnviaPreparation::READY, EnviaPreparation::NEEDS_REVIEW, EnviaPreparation::NEEDS_VERIFICATION, EnviaPreparation::SKIPPED], true);
 
             if ($busy || ($done && ! $force)) {
                 return null;
@@ -142,22 +146,42 @@ class ShipmentPreparer
                 .'. Solo se aceptan kg, g y lbs; corrige la unidad en Lunar (Producto → Envío).';
         }
 
-        // ── Caja ──
-        $boxChoice = $this->boxes->select($weight['kg']);
-        if ($boxChoice['box'] === null) {
-            $reasons[] = $boxChoice['reason'];
-        }
+        // ── Caja: solo cajas reales (las SIMULADAS son para pruebas) ──
+        $boxChoice = $this->boxes->select($weight['kg'], allowSimulated: false, size: $weight['size']);
+        $trust = PackageTrust::of($weight, $boxChoice['box']);
 
         $decision = [
             'products_kg' => $weight['kg'],
             'missing_weights' => $weight['missing'],
             'invalid_weights' => $weight['invalid'],
             'estimated_weights' => $weight['estimated'],
+            'products_size' => $weight['size'],
             'boxes' => $boxChoice['considered'],
         ];
 
+        // Pesos/medidas estimados: no se cotiza un pedido real con ellos.
+        $verify = $weight['estimated'] === [] ? [] : [
+            'Pesos y medidas estimados, no verificados: '
+            .collect($weight['estimated'])->map(fn ($item) => ($item['quantity'] > 1 ? "{$item['name']} (×{$item['quantity']})" : $item['name']).' ['.ProductWeightCatalog::label($item['status']).']')->implode(', ')
+            .'. Pésalos y mídelos y márcalos como verificados (config/product_weights.php). Mientras tanto se puede probar con: php artisan envia:cotizar-prueba.',
+        ];
+
+        // Sin caja real: con datos estimados es parte de la verificación física
+        // (faltan las cajas); con datos reales, lo revisa el personal.
+        if ($boxChoice['box'] === null) {
+            if ($reasons === [] && $verify !== []) {
+                $verify[] = $boxChoice['reason'];
+            } else {
+                $reasons[] = $boxChoice['reason'];
+            }
+        }
+
         if ($reasons !== []) {
-            return $this->finish($preparation, EnviaPreparation::NEEDS_REVIEW, $reasons, $decision);
+            return $this->finish($preparation, EnviaPreparation::NEEDS_REVIEW, [...$reasons, ...$verify], $decision, ['data_trust' => $trust]);
+        }
+
+        if ($verify !== []) {
+            return $this->finish($preparation, EnviaPreparation::NEEDS_VERIFICATION, $verify, $decision, ['data_trust' => $trust]);
         }
 
         $box = $boxChoice['box'];
@@ -187,6 +211,7 @@ class ShipmentPreparer
         ];
 
         $attributes = [
+            'data_trust' => $quote->data_trust,
             'envia_quote_id' => $quote->id,
             'shipping_box_id' => $box->id,
             'weight_kg' => $packageKg,
@@ -197,9 +222,13 @@ class ShipmentPreparer
             return $this->finish($preparation, EnviaPreparation::NEEDS_REVIEW, [$choice['reason']], $decision, $attributes);
         }
 
-        // Inconsistencias que piden ojos humanos aunque haya opción. Un peso
-        // estimado (no verificado) siempre cae aquí: nunca queda "lista".
+        // Inconsistencias que piden ojos humanos aunque haya opción.
         $warnings = array_values(array_filter($quote->warnings ?? [], fn ($w) => ! str_starts_with($w, 'Sin peso capturado')));
+
+        // "Listo para generar guía" queda reservado a datos verificados.
+        if ($quote->data_trust !== PackageTrust::VERIFIED) {
+            return $this->finish($preparation, EnviaPreparation::NEEDS_VERIFICATION, [...$warnings, PackageTrust::label($quote->data_trust).': no se deja listo para generar guía.'], $decision, $attributes);
+        }
 
         return $this->finish(
             $preparation,

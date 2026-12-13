@@ -90,7 +90,8 @@ class ManageOrderExtension extends ViewPageExtension
                 ->modalSubmitActionLabel('Cotizar')
                 ->modalWidth('2xl')
                 ->fillForm(function (Order $record) {
-                    $box = ShippingBox::query()->active()->first();
+                    // Primero una caja real; las SIMULADAS solo si no hay reales.
+                    $box = ShippingBox::query()->active()->real()->first() ?? ShippingBox::query()->active()->first();
 
                     return [
                         'shipping_box_id' => $box?->id,

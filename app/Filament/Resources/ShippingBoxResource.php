@@ -10,6 +10,7 @@ use Filament\Forms\Form;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Support\HtmlString;
 
 /**
  * Cajas de envío con medidas reales. El personal elige una al cotizar
@@ -56,6 +57,18 @@ class ShippingBoxResource extends Resource
                 ->label('Disponible para cotizar')
                 ->default(true)
                 ->inline(false),
+            Forms\Components\Toggle::make('is_test')
+                ->label('Caja SIMULADA (solo pruebas)')
+                ->helperText('Medidas supuestas, para cotizaciones de prueba en sandbox mientras no tienes la caja física. Los pedidos reales nunca la usan y no permite comprar guías.')
+                ->onColor('danger')
+                ->default(false)
+                ->live()
+                ->inline(false),
+            Forms\Components\Placeholder::make('simulated_notice')
+                ->hiddenLabel()
+                ->columnSpanFull()
+                ->visible(fn (Forms\Get $get) => (bool) $get('is_test'))
+                ->content(new HtmlString('<div style="padding:.5rem .75rem;border-radius:.5rem;background:rgba(220,38,38,.1);color:#b91c1c"><strong>SIMULADA:</strong> esta caja solo se usa en <code>php artisan envia:cotizar-prueba</code>. Cuando tengas la caja real, crea una caja nueva con sus medidas reales (sin esta marca).</div>')),
             Forms\Components\Fieldset::make('Medidas exteriores')
                 ->columns(3)
                 ->schema([
@@ -94,12 +107,24 @@ class ShippingBoxResource extends Resource
             ->emptyStateDescription('Agrega las cajas que usas para enviar, con sus medidas reales, para poder cotizar con Envia.')
             ->columns([
                 Tables\Columns\TextColumn::make('name')->label('Caja'),
+                Tables\Columns\TextColumn::make('is_test')
+                    ->label('Tipo')
+                    ->badge()
+                    ->formatStateUsing(fn (bool $state) => $state ? 'SIMULADA' : 'Real')
+                    ->color(fn (bool $state) => $state ? 'danger' : 'success'),
                 Tables\Columns\TextColumn::make('length_cm')
                     ->label('Medidas')
                     ->formatStateUsing(fn (ShippingBox $record) => (float) $record->length_cm.' × '.(float) $record->width_cm.' × '.(float) $record->height_cm.' cm'),
                 Tables\Columns\TextColumn::make('weight_kg')->label('Peso vacía')->suffix(' kg'),
                 Tables\Columns\TextColumn::make('max_weight_kg')->label('Máximo')->suffix(' kg')->placeholder('—'),
                 Tables\Columns\IconColumn::make('active')->label('Disponible')->boolean(),
+            ])
+            ->filters([
+                Tables\Filters\TernaryFilter::make('is_test')
+                    ->label('Tipo')
+                    ->placeholder('Todas')
+                    ->trueLabel('Solo simuladas')
+                    ->falseLabel('Solo reales'),
             ])
             ->actions([
                 Tables\Actions\EditAction::make(),

@@ -8,6 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 /**
  * Caja de envío con medidas reales (panel: Tienda en línea → Cajas de envío).
  * El personal la elige al cotizar con Envia.
+ *
+ * is_test = caja SIMULADA (medidas supuestas, para cotizaciones de prueba
+ * mientras no hay cajas físicas). La operación real nunca la elige y una
+ * cotización con caja simulada nunca permite comprar una guía.
  */
 class ShippingBox extends Model
 {
@@ -19,6 +23,7 @@ class ShippingBox extends Model
         'weight_kg',
         'max_weight_kg',
         'active',
+        'is_test',
         'position',
     ];
 
@@ -29,12 +34,29 @@ class ShippingBox extends Model
         'weight_kg' => 'float',
         'max_weight_kg' => 'float',
         'active' => 'boolean',
+        'is_test' => 'boolean',
         'position' => 'integer',
     ];
 
     public function scopeActive(Builder $query): Builder
     {
         return $query->where('active', true)->orderBy('position')->orderBy('name');
+    }
+
+    /**
+     * Solo cajas reales (las únicas que usa la operación).
+     */
+    public function scopeReal(Builder $query): Builder
+    {
+        return $query->where('is_test', false);
+    }
+
+    /**
+     * Nombre para mostrar: las simuladas siempre con "SIMULADA ·" delante.
+     */
+    public function displayName(): string
+    {
+        return ($this->is_test ? 'SIMULADA · ' : '').$this->name;
     }
 
     /**
@@ -46,7 +68,7 @@ class ShippingBox extends Model
 
         return sprintf(
             '%s · %s × %s × %s cm · %s kg',
-            $this->name,
+            $this->displayName(),
             $number($this->length_cm),
             $number($this->width_cm),
             $number($this->height_cm),
@@ -57,7 +79,7 @@ class ShippingBox extends Model
     /**
      * Datos de la caja que se guardan con cada cotización.
      *
-     * @return array{id: int, name: string, length_cm: float, width_cm: float, height_cm: float, weight_kg: float}
+     * @return array{id: int, name: string, length_cm: float, width_cm: float, height_cm: float, weight_kg: float, is_test: bool}
      */
     public function snapshot(): array
     {
@@ -68,6 +90,7 @@ class ShippingBox extends Model
             'width_cm' => $this->width_cm,
             'height_cm' => $this->height_cm,
             'weight_kg' => $this->weight_kg,
+            'is_test' => (bool) $this->is_test,
         ];
     }
 }

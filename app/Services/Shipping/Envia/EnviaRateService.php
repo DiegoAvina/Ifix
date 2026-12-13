@@ -33,10 +33,38 @@ class EnviaRateService
         private OrderPackageWeight $weights,
     ) {}
 
+    /**
+     * Cotización de un pedido real (panel y preparación automática).
+     */
     public function quote(Order $order, ShippingBox $box, float $weightKg, ?Staff $staff = null): EnviaQuote
     {
+        return $this->quoteRequest(new PackageRequest(
+            purpose: EnviaQuote::PURPOSE_ORDER,
+            order: $order,
+            postcode: (string) $order->shippingAddress?->postcode,
+            capturedCity: $order->shippingAddress?->city,
+            products: $this->weights->forOrder($order),
+            box: $box,
+            weightKg: $weightKg,
+            customerPaid: $this->customerPaid($order),
+        ), $staff);
+    }
+
+    /**
+     * Cotiza un paquete (de un pedido o de un escenario de prueba) y lo
+     * guarda en el historial con su propósito y la confianza de sus datos.
+     * Las de prueba solo se permiten en el sandbox de Envia.
+     */
+    public function quoteRequest(PackageRequest $request, ?Staff $staff = null): EnviaQuote
+    {
+        if ($request->isTest() && ! $this->envia->isSandbox()) {
+            throw new InvalidArgumentException('Las cotizaciones de prueba solo se hacen en el sandbox de Envia (ENVIA_BASE_URL de pruebas).');
+        }
+
         $settings = EnviaSetting::current();
         $carriers = $settings->carrierList();
+        $box = $request->box;
+        $weightKg = $request->weightKg;
 
         if ($carriers === []) {
             throw new InvalidArgumentException('No hay paqueterías para cotizar. Agrégalas en Tienda en línea → Envia.');
@@ -47,11 +75,12 @@ class EnviaRateService
         }
 
         $origin = $this->origin($settings);
-        $destination = $this->destination($order);
+        $destination = $this->destination($request);
 
-        $products = $this->weights->forOrder($order);
+        $products = $request->products;
         $warnings = array_values(array_filter([
             ...$this->weights->warnings($products),
+            $box->is_test ? "Caja SIMULADA ({$box->name}): medidas supuestas, solo para pruebas; no permite comprar guías." : null,
             $weightKg + 0.0005 < $products['kg'] + $box->weight_kg
                 ? sprintf('El peso cotizado (%s kg) es menor que productos + caja (%s kg).', $this->kg($weightKg), $this->kg($products['kg'] + $box->weight_kg))
                 : null,
@@ -83,7 +112,10 @@ class EnviaRateService
         [$options, $errors] = $this->collect($this->envia->rateMany($payloads), $settings);
 
         return EnviaQuote::query()->create([
-            'order_id' => $order->id,
+            'order_id' => $request->order?->id,
+            'purpose' => $request->purpose,
+            'data_trust' => $request->trust(),
+            'scenario' => $request->scenario,
             'staff_id' => $staff?->id,
             'shipping_box_id' => $box->id,
             'box' => $box->snapshot(),
@@ -92,7 +124,7 @@ class EnviaRateService
             'warnings' => $warnings,
             'origin' => $origin,
             'destination' => $destination,
-            'customer_paid' => $this->customerPaid($order),
+            'customer_paid' => $request->customerPaid,
             'handling_cost' => (float) $settings->handling_cost,
             'options' => $options,
             'carrier_errors' => $errors,
@@ -199,29 +231,31 @@ class EnviaRateService
     }
 
     /**
-     * Destino: C.P. de la dirección de envío del pedido; ciudad y estado
-     * oficiales de Envia (la dirección capturada puede traerlos mal).
+     * Destino: C.P. de la dirección de envío del pedido (o del escenario de
+     * prueba); ciudad y estado oficiales de Envia (la dirección capturada
+     * puede traerlos mal).
      */
-    private function destination(Order $order): array
+    private function destination(PackageRequest $request): array
     {
-        $address = $order->shippingAddress;
-        $postcode = preg_replace('/\D/', '', (string) $address?->postcode);
+        $postcode = preg_replace('/\D/', '', $request->postcode);
 
-        if (! $address || strlen($postcode) !== 5) {
-            throw new InvalidArgumentException('El pedido no tiene una dirección de envío con código postal de 5 dígitos.');
+        if (strlen($postcode) !== 5) {
+            throw new InvalidArgumentException($request->isTest()
+                ? 'El C.P. de destino de la prueba debe tener 5 dígitos.'
+                : 'El pedido no tiene una dirección de envío con código postal de 5 dígitos.');
         }
 
         $place = $this->addresses->place($postcode);
 
         if (! $place) {
-            throw new InvalidArgumentException("Envia no reconoce el C.P. de destino ({$postcode}). Corrige la dirección del pedido.");
+            throw new InvalidArgumentException("Envia no reconoce el C.P. de destino ({$postcode}).".($request->isTest() ? '' : ' Corrige la dirección del pedido.'));
         }
 
         return [
             'postcode' => $postcode,
             'city' => $place['city'],
             'state' => $place['state'],
-            'captured_city' => (string) $address->city,
+            'captured_city' => (string) $request->capturedCity,
             'districts' => $place['districts'],
         ];
     }

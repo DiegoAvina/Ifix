@@ -11,13 +11,19 @@
         <details @if ($loop->first) open @endif style="border:1px solid rgba(127,127,127,.25);border-radius:.75rem;padding:.75rem 1rem">
             <summary style="cursor:pointer;display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center">
                 <strong>{{ $quote->created_at->timezone(config('app.timezone'))->format('d/m/Y H:i') }}</strong>
-                <span style="opacity:.75">{{ $quote->box['name'] ?? 'Caja' }} · {{ $quote->box['length_cm'] ?? '?' }} × {{ $quote->box['width_cm'] ?? '?' }} × {{ $quote->box['height_cm'] ?? '?' }} cm · {{ $kg($quote->weight_kg) }}</span>
+                <span style="opacity:.75">{{ ($quote->boxIsSimulated() ? 'SIMULADA · ' : '').($quote->box['name'] ?? 'Caja') }} · {{ $quote->box['length_cm'] ?? '?' }} × {{ $quote->box['width_cm'] ?? '?' }} × {{ $quote->box['height_cm'] ?? '?' }} cm · {{ $kg($quote->weight_kg) }}</span>
                 <span style="opacity:.75">{{ $quote->origin['postcode'] ?? '' }} → {{ $quote->destination['postcode'] ?? '' }} {{ $quote->destination['city'] ?? '' }}, {{ $quote->destination['state'] ?? '' }}</span>
                 @if ($quote->cheapest_price !== null)
                     <span>Desde <strong>{{ $money($quote->cheapest_price) }}</strong></span>
                 @endif
                 @if ($quote->sandbox)
                     <x-filament::badge color="warning">Pruebas (precios no reales)</x-filament::badge>
+                @endif
+                @if ($quote->boxIsSimulated())
+                    <x-filament::badge color="danger">Caja SIMULADA</x-filament::badge>
+                @endif
+                @if ($quote->data_trust)
+                    <x-filament::badge :color="\App\Services\Shipping\Envia\PackageTrust::color($quote->data_trust)">{{ \App\Services\Shipping\Envia\PackageTrust::label($quote->data_trust) }}</x-filament::badge>
                 @endif
                 @if ($quote->staff)
                     <span style="opacity:.6;font-size:.85em">por {{ trim($quote->staff->first_name.' '.$quote->staff->last_name) }}</span>
