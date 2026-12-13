@@ -92,6 +92,7 @@ Ayuda a que aparezca el panel de marca de IFIX en Google.
 - [ ] Decidir cómo cubrir el envío: en sandbox, el servicio puerta a puerta más barato a Guadalajara cuesta $124.72 y el checkout cobra $79 (pérdida de ~$46 por pedido de hasta ~2.5 kg). Detalle en docs/envia.md, "Impacto económico"
 - [x] Opción A elegida: alguien de IFIX lleva los paquetes a una sucursal de Paquetexpress ("Sucursal a puerta", desde $11.60). Ya se configura en Tienda en línea → Envia → Sucursales de origen
 - [ ] Elegir la sucursal (p. ej. GDL01) y confirmar su horario por teléfono: Envia no lo informa
-- [ ] Validar con una guía de prueba en sandbox que `origin.branchCode` evita el error 1127 (requiere autorización)
+- [x] Validado en sandbox (13/12/2026): con `origin.branchCode` GDL01, Envia generó la guía Paquetexpress "Ocurre - domicilio" sin el error 1127 ($24.36 de prueba)
+- [ ] Al pasar a producción: configurar la sucursal elegida y apagar "Excluir servicios que requieren llevar el paquete a sucursal" (en local quedó encendido y sin sucursal)
 - [ ] Opción B: revisar las tarifas del checkout
 - [ ] Confirmar las tarifas con cotizaciones reales (las del sandbox no son reales)

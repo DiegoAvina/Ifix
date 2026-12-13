@@ -271,7 +271,7 @@ En la prueba en sandbox, Paquetexpress "Ocurre - domicilio" (`ground_od`, "Sucur
 - Al generar la guía: `origin.branchCode` (código de la sucursal donde se deja el paquete).
 - Lista de sucursales: `GET {queries}/branches/{paquetería}/MX?zipcode=…&type=1` (sin token). `type=1` = sucursales de admisión (reciben paquetes); se descartan las que tienen `address.admission = false`. `branch_code` es el código que espera la guía. En sandbox (13/12/2026) Paquetexpress devolvió GDL04, GDL01, GDL08… cerca del C.P. 44720; el horario (`hours`) vino vacío.
 - La cotización trae el código numérico `dropOff`: 0 puerta a puerta, **1 sucursal de origen**, 2 sucursal de destino (3 = ambas). Se guarda como `dropOffType` en cada opción y `ServiceModality` lo usa antes que el texto.
-- No documentado para Paquetexpress: que `origin.branchCode` evite el 1127. Se confirma con una guía de prueba (requiere autorización).
+- **Confirmado en sandbox (13/12/2026):** con `origin.branchCode` = `GDL01`, Paquetexpress `ground_od` generó la guía `11168702760` (pedido local #3, ver "Prueba en sandbox") sin el error 1127.
 
 **Configuración** (Tienda en línea → Envia → **Sucursales de origen**): una sucursal por paquetería, elegida de la lista de Envia (de la más cercana al C.P. del remitente). Al guardar se comprueba que el código siga en la lista y se guarda una copia (código, nombre, dirección, horario) en `envia_settings.origin_branches`.
 
@@ -419,7 +419,8 @@ Prueba autorizada de punta a punta con una guía de sandbox (Estafeta Metropolit
 - Con el webhook `simpleTracking` activo y la URL correcta, **no llegó ningún aviso firmado** en sandbox tras cambiar el estado (más de un minuto de espera). El aviso firmado solo se podrá observar en producción.
 - El estado sí cambia en Envia: `envia:rastrear` vio `Created` → `Picked Up` (pedido → "Enviado") → `Delivered` (pedido → "Entregado"), sin correos ni trabajos en cola, y sin guardar datos del destinatario. **En sandbox, el respaldo es el camino que funciona.**
 - `/ship/generaltrack/` devuelve las fechas (`deliveredAt`) en hora del centro de México, no en UTC (p. ej. `12:18:50` para un cambio hecho a las `18:18:50` UTC). Por eso la hora del estado consultado es la de la consulta.
-- Paquetexpress "Ocurre - domicilio" (`ground_od`) rechaza la guía con el error 1127 ("Origin branch code is required for branch to home service"): exige un código de sucursal de origen que IFIX no tiene configurado.
+- Paquetexpress "Ocurre - domicilio" (`ground_od`) rechaza la guía sin sucursal con el error 1127 ("Origin branch code is required for branch to home service").
+- Segunda excepción autorizada: con la sucursal de origen GDL01 configurada solo durante la prueba, Envia **aceptó** `origin.branchCode` y generó la guía `11168702760` (pedido local #3, caja SIMULADA Mediana, 0.85 kg, $24.36 de saldo de prueba, etiqueta PDF guardada). La guía guardó la sucursal y su bitácora; el correo de instrucciones ("[PRUEBA] Pedido 00000003: llevar a sucursal Paquetexpress GDL01", con la etiqueta adjunta) se generó pero no se envió (capturado en la prueba). Después se restauró la configuración local: sin sucursal y con la exclusión encendida.
 
 ## Pruebas con datos estimados (sandbox)
 
