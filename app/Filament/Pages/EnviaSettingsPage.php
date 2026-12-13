@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Exceptions\Shipping\EnviaException;
 use App\Filament\Support\StaffAccess;
 use App\Models\Shipping\EnviaSetting;
+use App\Models\Shipping\ShippingSetting;
 use App\Services\Shipping\Envia\EnviaAddressResolver;
 use App\Services\Shipping\Envia\EnviaClient;
 use Filament\Actions\Action;
@@ -51,6 +52,9 @@ class EnviaSettingsPage extends Page implements HasForms
         $setting = EnviaSetting::query()->firstOrNew();
 
         $this->form->fill($setting->toArray() + [
+            'origin_branch_codes' => collect($setting->origin_branches ?? [])
+                ->map(fn ($branch) => is_array($branch) ? ($branch['code'] ?? null) : null)
+                ->all(),
             'carriers' => [],
             'package_content' => 'Productos para detallado automotriz',
             'handling_cost' => 0,
@@ -117,7 +121,7 @@ class EnviaSettingsPage extends Page implements HasForms
                             ->inline(false),
                         Forms\Components\Toggle::make('exclude_branch_pickup')
                             ->label('No elegir servicios que requieren llevar el paquete a sucursal')
-                            ->helperText('Servicios "Sucursal a puerta". Mientras IFIX no tenga sucursal de origen configurada, nunca se compran aunque apagues esta opción.')
+                            ->helperText('Servicios "Sucursal a puerta" (IFIX lleva el paquete a la sucursal). Apágalo para usarlos en las paqueterías con sucursal de origen configurada (abajo). Sin sucursal nunca se compran.')
                             ->inline(false),
                         Forms\Components\TextInput::make('max_label_price')
                             ->label('Precio máximo por guía')
@@ -163,7 +167,84 @@ class EnviaSettingsPage extends Page implements HasForms
                             ->maxLength(255)
                             ->columnSpanFull(),
                     ]),
+
+                Forms\Components\Section::make('Sucursales de origen')
+                    ->description('Para servicios "Sucursal a puerta": IFIX lleva el paquete a esta sucursal (más barato que la recolección a domicilio). Sin sucursal, esos servicios no se compran. Lista de Envia: sucursales que reciben paquetes, de la más cercana al C.P. del remitente. Guarda primero las paqueterías.')
+                    ->collapsible()
+                    ->schema(fn () => $this->originBranchFields()),
             ]);
+    }
+
+    /**
+     * Un selector por paquetería guardada (las sucursales son de cada una).
+     *
+     * @return array<int, Forms\Components\Component>
+     */
+    private function originBranchFields(): array
+    {
+        $carriers = EnviaSetting::current()->carrierList();
+
+        if ($carriers === []) {
+            return [Forms\Components\Placeholder::make('no_carriers')->hiddenLabel()->content('Primero guarda las paqueterías a cotizar.')];
+        }
+
+        return collect($carriers)->map(function (string $carrier) {
+            $saved = EnviaSetting::current()->originBranch($carrier);
+            $branches = $this->branchOptions($carrier);
+            $options = collect($branches)->mapWithKeys(fn (array $b) => [$b['code'] => sprintf(
+                '%s · %s%s — %s',
+                $b['code'],
+                $b['name'],
+                $b['distance_km'] !== null ? ' · '.$b['distance_km'].' km' : '',
+                $b['address'],
+            )])->all();
+
+            // La guardada se ve aunque Envia no responda en este momento.
+            if ($saved && ! isset($options[$saved['code']])) {
+                $options[$saved['code']] = $saved['code'].' · '.$saved['name'].' — '.$saved['address'].' (guardada)';
+            }
+
+            return Forms\Components\Select::make('origin_branch_codes.'.$carrier)
+                ->label('Sucursal '.ucfirst($carrier))
+                ->options($options)
+                ->searchable()
+                ->placeholder($branches === [] && ! $saved ? 'Envia no devolvió sucursales para esta paquetería' : 'Sin sucursal (no se usan sus servicios "Sucursal a puerta")')
+                ->helperText($saved
+                    ? 'Horario: '.($saved['hours'] ?? 'Envia no lo informa; confírmalo con la sucursal.')
+                    : null);
+        })->all();
+    }
+
+    /**
+     * Sucursales que reciben paquetes, por paquetería y C.P. (1 h en caché).
+     *
+     * @return array<int, array>
+     */
+    private function branchOptions(string $carrier, bool $fresh = false): array
+    {
+        $envia = app(EnviaClient::class);
+        $settings = EnviaSetting::current();
+        $postcode = (string) ($settings->sender_postcode ?: ShippingSetting::current()->origin_postcode);
+
+        if ($postcode === '') {
+            return [];
+        }
+
+        $key = 'envia.branches.'.strtolower($carrier).'.'.$postcode.'.'.($envia->isSandbox() ? 'test' : 'prod');
+
+        if (! $fresh && is_array($cached = Cache::get($key))) {
+            return $cached;
+        }
+
+        try {
+            $branches = $envia->originBranches($carrier, $postcode);
+        } catch (EnviaException) {
+            return [];
+        }
+
+        Cache::put($key, $branches, now()->addHour());
+
+        return $branches;
     }
 
     protected function getFormActions(): array
@@ -213,8 +294,41 @@ class EnviaSettingsPage extends Page implements HasForms
             }
         }
 
+        // Sucursales de origen: solo códigos que Envia devuelve hoy para esa
+        // paquetería; se guarda la copia (nombre, dirección, horario).
+        $codes = array_filter((array) ($data['origin_branch_codes'] ?? []), fn ($code) => filled($code));
+        unset($data['origin_branch_codes']);
+        $branches = [];
+
+        foreach ($codes as $carrier => $code) {
+            $branch = collect($this->branchOptions((string) $carrier, fresh: true))->firstWhere('code', (string) $code);
+
+            if (! $branch) {
+                Notification::make()
+                    ->title('No se guardó la sucursal de '.ucfirst((string) $carrier))
+                    ->body("Envia no devolvió la sucursal {$code} entre las que reciben paquetes cerca del remitente. Elige otra o intenta más tarde.")
+                    ->danger()
+                    ->send();
+
+                return;
+            }
+
+            $branches[strtolower((string) $carrier)] = [
+                'code' => $branch['code'],
+                'name' => $branch['name'],
+                'address' => $branch['address'],
+                'postal_code' => $branch['postal_code'],
+                'city' => $branch['city'],
+                'hours' => $branch['hours'],
+                'saved_at' => now()->toIso8601String(),
+            ];
+        }
+
+        $data['origin_branches'] = $branches;
+
         EnviaSetting::query()->firstOrNew()->fill($data)->save();
 
+        $data['origin_branch_codes'] = collect($branches)->map(fn (array $branch) => $branch['code'])->all();
         $this->form->fill($data);
 
         Notification::make()->title('Configuración de Envia guardada')->success()->send();
@@ -242,9 +356,12 @@ class EnviaSettingsPage extends Page implements HasForms
             $line('Servicios que solo cotizan (no se ofrecen al generar guía): '
                 .implode(', ', array_unique([...EnviaSetting::DOCUMENTED_QUOTE_ONLY, ...(EnviaSetting::current()->quote_only_services ?? [])]))
                 .'. Se agregan solos cuando Envia rechaza un servicio con el código 1172.', true),
-            $line('Servicios que requieren sucursal de origen (no se compran: IFIX no tiene sucursal configurada): los "Sucursal a puerta"'
-                .(($learned = EnviaSetting::current()->branch_required_services ?? []) ? ' y '.implode(', ', $learned) : '')
-                .'. Se agregan solos cuando Envia rechaza un servicio por falta de sucursal (código 1127).', true),
+            $line(($branches = collect(EnviaSetting::current()->origin_branches ?? [])->filter(fn ($b) => is_array($b) && filled($b['code'] ?? null)))->isEmpty()
+                ? 'Sin sucursales de origen: los servicios "Sucursal a puerta" no se compran.'
+                : 'Sucursales de origen: '.$branches->map(fn (array $b, string $carrier) => ucfirst($carrier).' '.$b['code'].' ('.$b['name'].')')->implode(', ')
+                    .(EnviaSetting::current()->exclude_branch_pickup ? '. Sus servicios "Sucursal a puerta" siguen excluidos de la selección automática (ver Selección automática).' : '. Sus servicios "Sucursal a puerta" se pueden elegir.'), true),
+            $line('Servicios aprendidos que requieren sucursal de origen (error 1127): '
+                .(($learned = EnviaSetting::current()->branch_required_services ?? []) ? implode(', ', $learned) : 'ninguno').'.', true),
         ]));
     }
 

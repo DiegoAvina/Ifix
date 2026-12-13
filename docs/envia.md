@@ -256,7 +256,7 @@ La más chica (largo × ancho × alto) entre las **reales** activas **con peso m
 | Preparar al confirmarse el pago | Encendido | Además, `ENVIA_AUTO_PREPARE` en el `.env` (por omisión `true`; `false` en pruebas). |
 | Criterio | Menor precio | Menor precio · Menor tiempo (días según la fecha estimada de Envia o el mayor número de "1-2 días"; empate → precio) · Equilibrio (50 % precio + 50 % días, normalizados; empate → precio). |
 | No elegir entregas en sucursal | Encendido | Descarta servicios donde el **cliente** recoge ("Puerta a sucursal", "Door - Branch", "Domicilio - ocurre"). |
-| No elegir servicios que requieren llevar el paquete a sucursal | Encendido | Servicios "Sucursal a puerta" ("Branch - Door", "Ocurre - domicilio"). **Mientras IFIX no tenga sucursal de origen configurada, nunca se compran aunque se apague** (ver abajo). |
+| No elegir servicios que requieren llevar el paquete a sucursal | Encendido | Servicios "Sucursal a puerta" ("Branch - Door", "Ocurre - domicilio"). Apagado, se usan **solo** en las paqueterías con sucursal de origen configurada; sin sucursal nunca se compran (ver abajo). |
 | Precio máximo por guía | — | Opciones más caras se descartan. |
 | Excluidos | — | `dhl` (toda la paquetería) o `paquetexpress:ground_do` (un servicio). |
 
@@ -264,13 +264,38 @@ Siempre se descartan los servicios que **solo cotizan** (Envia no deja comprar l
 
 ### Servicios con sucursal de origen ("Sucursal a puerta")
 
-En la prueba en sandbox, Paquetexpress "Ocurre - domicilio" (`ground_od`, `dropOff` = "Sucursal a puerta") rechazó la guía con el error **1127** ("Origin branch code is required for branch to home service"): la tienda tiene que llevar el paquete a una sucursal y Envia exige su código. IFIX no tiene sucursal de origen configurada (cómo se indica a Envia está **pendiente de investigar** en su documentación), así que:
+En la prueba en sandbox, Paquetexpress "Ocurre - domicilio" (`ground_od`, "Sucursal a puerta") rechazó la guía sin sucursal con el error **1127** ("Origin branch code is required for branch to home service"): IFIX lleva el paquete a una sucursal y Envia necesita su código.
 
-- **Modalidad** (`ServiceModality`): se lee `dropOff` ("Sucursal a puerta" → origen sucursal, destino puerta); si no viene, el nombre del servicio ("Ocurre - domicilio"). Sin texto reconocible no se adivina.
-- **Selección automática:** esos servicios se descartan con el motivo "Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada."
-- **Generación manual:** aparecen deshabilitados ("No disponible: …") y `EnviaLabelService` los rechaza **antes de llamar a Envia**, aunque se fuerce la opción.
-- **Interruptor:** apagarlo no habilita nada mientras `EnviaSetting::hasOriginBranch()` sea `false`. Cuando exista la configuración de sucursal, el interruptor decidirá si se usan.
-- **Aprendizaje del 1127:** si Envia rechaza una guía con 1127 **y** el mensaje habla de sucursal de origen, se guarda solo esa combinación `paquetería:servicio` en `branch_required_services` (nunca la paquetería completa). Otros 1127 no se aprenden. La lista se ve en Tienda en línea → Envia.
+**Cómo lo pide Envia** (https://docs.envia.com/docs/drop-off-points, https://docs.envia.com/reference/create-shipping-label, https://docs.envia.com/reference/carrier-branches):
+
+- Al generar la guía: `origin.branchCode` (código de la sucursal donde se deja el paquete).
+- Lista de sucursales: `GET {queries}/branches/{paquetería}/MX?zipcode=…&type=1` (sin token). `type=1` = sucursales de admisión (reciben paquetes); se descartan las que tienen `address.admission = false`. `branch_code` es el código que espera la guía. En sandbox (13/12/2026) Paquetexpress devolvió GDL04, GDL01, GDL08… cerca del C.P. 44720; el horario (`hours`) vino vacío.
+- La cotización trae el código numérico `dropOff`: 0 puerta a puerta, **1 sucursal de origen**, 2 sucursal de destino (3 = ambas). Se guarda como `dropOffType` en cada opción y `ServiceModality` lo usa antes que el texto.
+- No documentado para Paquetexpress: que `origin.branchCode` evite el 1127. Se confirma con una guía de prueba (requiere autorización).
+
+**Configuración** (Tienda en línea → Envia → **Sucursales de origen**): una sucursal por paquetería, elegida de la lista de Envia (de la más cercana al C.P. del remitente). Al guardar se comprueba que el código siga en la lista y se guarda una copia (código, nombre, dirección, horario) en `envia_settings.origin_branches`.
+
+**Reglas** (`EnviaSetting::branchPickupBlocker()`):
+
+| Paquetería con sucursal | Interruptor "No elegir servicios que requieren llevar el paquete a sucursal" | "Sucursal a puerta" |
+|---|---|---|
+| No | cualquiera | **Nunca se compra** (selección y manual): "…no tiene sucursal de origen configurada para esta paquetería." |
+| Sí | Encendido (por omisión) | Excluido en selección y en generación manual ("excluido en el panel") |
+| Sí | Apagado | Se puede elegir y comprar; la guía lleva `origin.branchCode` |
+
+- **Generación:** solo los servicios que requieren sucursal llevan `origin.branchCode`; los puerta a puerta nunca. La guía guarda la sucursal usada (`envia_shipments.origin_branch`).
+- **Aprendizaje del 1127:** sin sucursal, un 1127 cuyo mensaje habla de sucursal de origen guarda solo esa `paquetería:servicio` en `branch_required_services` (nunca la paquetería completa; otros 1127 no). Con sucursal enviada, el 1127 no se aprende: la guía queda fallida con "Envia rechazó la sucursal de origen X… Revísala en Tienda en línea → Envia → Sucursales de origen" y no se reintenta.
+- **En el panel:** la selección automática muestra "Llevar a sucursal GDL01" en la opción; la generación manual, "— Llevar a sucursal GDL01 (GUADALAJARA)" (o "No disponible: …" si está bloqueada); el pedido y la ventana **Guías** muestran **Entrega a la paquetería** ("Llevar a sucursal Paquetexpress GDL01 · … · Horario: …" o "Recolección a domicilio: coordínala con la paquetería").
+
+### Instrucciones por correo a los colaboradores
+
+Al generarse una guía (o al confirmarse una guía que quedó por verificar), `ShipmentInstructionsNotifier` manda **un correo por persona**, en la cola y después del commit, a los mismos destinatarios del aviso de pedido pagado: personal con permiso de pedidos (o administradores) y `ORDER_NOTIFY_EMAILS`. Nunca detiene la guía si el correo falla. Contenido (`StaffShipmentInstructions`):
+
+1. **Empaca:** caja, peso y productos (cantidad, nombre, SKU).
+2. **Etiqueta:** PDF **adjunto** (si ya se guardó la copia) y enlace al panel.
+3. **Entrega:** sucursal (código, nombre, dirección y horario; si Envia no da horario: "confírmalo con la sucursal antes de ir") o, en puerta a puerta, coordinar la recolección.
+
+Asunto: "Pedido X: llevar a sucursal Paquetexpress GDL01" o "Pedido X: guía lista, espera la recolección"; en sandbox empieza con **[PRUEBA]** y el cuerpo avisa que no se lleve el paquete. La bitácora de la guía registra a cuántas personas se envió. Si la guía falla, no se manda nada.
 
 ### Impacto económico (sandbox, 13/12/2026)
 
@@ -423,7 +448,7 @@ El modo prueba se niega a correr si `ENVIA_BASE_URL` no es el sandbox. No genera
 
 ## Pruebas
 
-`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) y `tests/Feature/EnviaBranchPickupTest.php` (modalidad por `dropOff`, sucursal de origen, interruptor, caché de la configuración) y `tests/Feature/EnviaTrackingTest.php` (firma del webhook, duplicados, avisos tardíos, "Entregado", revisión, respaldo, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
+`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) y `tests/Feature/EnviaBranchPickupTest.php` (modalidad por `dropOff` y código numérico, sucursales de Envia, configuración en el panel, interruptor por paquetería, caché de la configuración) y `tests/Feature/EnviaTrackingTest.php` (firma del webhook, duplicados, avisos tardíos, "Entregado", revisión, respaldo, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
 
 ## Puntos de la documentación por confirmar en sandbox
 

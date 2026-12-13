@@ -328,7 +328,7 @@ class EnviaPreparationTest extends TestCase
         $excluded = collect($preparation->decision['excluded'])->keyBy(fn ($c) => $c['carrier'].':'.$c['service']);
         $this->assertSame('solo cotiza (Envia no deja comprar la guía)', $excluded['Estafeta:Ground']['why']);
         $this->assertStringContainsString('sucursal', $excluded['Paquetexpress:Ground_do']['why']);
-        $this->assertSame('Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada.', $excluded['Paquetexpress:Ground_od']['why']);
+        $this->assertSame('Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada para esta paquetería.', $excluded['Paquetexpress:Ground_od']['why']);
         $this->assertSame(3, $this->rateRequests());
         Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/ship/generate'));
     }

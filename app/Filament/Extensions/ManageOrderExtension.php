@@ -205,7 +205,11 @@ class ManageOrderExtension extends ViewPageExtension
                         number_format($option['totalPrice'], 2),
                         $option['currency'],
                         $option['deliveryEstimate'] ? ' · '.$option['deliveryEstimate'] : '',
-                        isset($branchBlocked[$index]) ? ' — No disponible: '.$branchBlocked[$index] : '',
+                        isset($branchBlocked[$index])
+                            ? ' — No disponible: '.$branchBlocked[$index]
+                            : ($settings->needsOriginBranch($option) && ($branch = $settings->originBranch($option['carrier']))
+                                ? ' — Llevar a sucursal '.$branch['code'].' ('.$branch['name'].')'
+                                : ''),
                     )]);
                     $price = fn (Forms\Get $get) => ($option = $quote->options[(int) $get('option')] ?? null)
                         ? '$'.number_format($option['totalPrice'], 2).' '.$option['currency']
@@ -548,6 +552,11 @@ class ManageOrderExtension extends ViewPageExtension
                     ->state(fn (Order $record) => $shipment($record)?->tracking_number)
                     ->placeholder('—')
                     ->copyable(),
+                Infolists\Components\TextEntry::make('envia_handoff')
+                    ->label('Entrega a la paquetería')
+                    ->visible(fn (Order $record) => (bool) $shipment($record)?->isGenerated())
+                    ->state(fn (Order $record) => $shipment($record)?->handoffInstructions())
+                    ->color(fn (Order $record) => $shipment($record)?->origin_branch ? 'warning' : null),
                 Infolists\Components\TextEntry::make('envia_tracking_status')
                     ->label('Rastreo')
                     ->badge()

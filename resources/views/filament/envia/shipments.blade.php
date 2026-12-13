@@ -24,6 +24,12 @@
                 @endif
             </summary>
 
+            @if ($handoff = $shipment->handoffInstructions())
+                <div style="margin-top:.75rem;padding:.5rem .75rem;border-radius:.5rem;background:rgba(59,130,246,.1);font-size:.875rem">
+                    <strong>Entrega a la paquetería:</strong> {{ $handoff }}
+                </div>
+            @endif
+
             @if ($shipment->tracking_review)
                 <div style="margin-top:.75rem;padding:.5rem .75rem;border-radius:.5rem;background:rgba(217,119,6,.12);color:#b45309;font-size:.875rem">
                     {{ $shipment->tracking_review }}

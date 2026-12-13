@@ -45,6 +45,8 @@ class CarrierSelector
                 'service' => $option['serviceDescription'] ?? $option['service'],
                 'price' => (float) $option['totalPrice'],
                 'days' => $this->days($option, $quotedOn),
+                // "Sucursal a puerta" con sucursal configurada: a dónde llevarlo.
+                'branch' => $settings->needsOriginBranch($option) ? ($settings->originBranch((string) $option['carrier'])['code'] ?? null) : null,
             ];
 
             $why = match (true) {

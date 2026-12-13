@@ -213,6 +213,94 @@ class EnviaClient
     }
 
     /**
+     * Sucursales de una paquetería que RECIBEN paquetes (type = 1, origen /
+     * admisión), ordenadas por cercanía al C.P. Sin token.
+     * GET {queries}/branches/{carrier}/{country}?zipcode=&type=1&limitBranches=
+     * (docs.envia.com/reference/carrier-branches). Responde un arreglo sin
+     * envoltura; branch_code es lo que espera la guía (origin.branchCode).
+     *
+     * @return array<int, array{code: string, name: string, address: string, postal_code: ?string, city: ?string, hours: ?string, distance_km: ?float}>
+     */
+    public function originBranches(string $carrier, string $postcode, int $limit = 15, ?string $country = null): array
+    {
+        $started = microtime(true);
+        $country ??= config('envia.country');
+
+        try {
+            $response = $this->request()
+                ->retry(2, 300, fn ($e) => $this->isTransient($e), throw: false)
+                ->get(config('envia.queries_url').'/branches/'.rawurlencode($carrier).'/'.$country, [
+                    'zipcode' => preg_replace('/\D/', '', $postcode),
+                    'type' => 1,
+                    'limitBranches' => $limit,
+                ]);
+        } catch (ConnectionException) {
+            throw $this->fail('branches', EnviaException::TIMEOUT, 'Envia no respondió a tiempo. Intenta de nuevo.', $started);
+        }
+
+        $body = $response->json();
+
+        if ($response->failed() || ! is_array($body) || ! array_is_list($body)) {
+            throw $this->fail(
+                'branches',
+                $response->serverError() ? EnviaException::SERVER : EnviaException::INVALID_RESPONSE,
+                'Envia no devolvió las sucursales'.(is_array($body) && is_string($body['message'] ?? null) ? ': '.$body['message'] : '.'),
+                $started,
+                httpStatus: $response->status(),
+            );
+        }
+
+        return collect($body)
+            ->filter(fn ($branch) => is_array($branch) && is_scalar($branch['branch_code'] ?? null) && trim((string) $branch['branch_code']) !== '')
+            // Solo las que reciben paquetes del remitente.
+            ->filter(fn (array $branch) => ($branch['address']['admission'] ?? true) !== false)
+            ->map(function (array $branch) {
+                $address = is_array($branch['address'] ?? null) ? $branch['address'] : [];
+                $line = trim(implode(' ', array_filter([
+                    is_scalar($address['street'] ?? null) ? (string) $address['street'] : null,
+                    is_scalar($address['number'] ?? null) ? (string) $address['number'] : null,
+                ])));
+
+                return [
+                    'code' => trim((string) $branch['branch_code']),
+                    'name' => is_scalar($branch['reference'] ?? null) ? trim((string) $branch['reference']) : trim((string) $branch['branch_code']),
+                    'address' => implode(', ', array_unique(array_filter([
+                        $line ?: (is_string($address['address'] ?? null) ? $address['address'] : null),
+                        is_string($address['locality'] ?? null) ? $address['locality'] : null,
+                        is_string($address['city'] ?? null) ? $address['city'] : null,
+                        is_scalar($address['postalCode'] ?? null) ? 'C.P. '.$address['postalCode'] : null,
+                    ]))),
+                    'postal_code' => is_scalar($address['postalCode'] ?? null) ? (string) $address['postalCode'] : null,
+                    'city' => is_string($address['city'] ?? null) ? $address['city'] : null,
+                    'hours' => $this->branchHours($branch['hours'] ?? null),
+                    'distance_km' => is_numeric($branch['distance'] ?? null) ? round((float) $branch['distance'], 1) : null,
+                ];
+            })
+            ->unique('code')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * El horario no tiene formato documentado: texto tal cual, o la lista
+     * de entradas de texto unidas; si no, null (no se adivina).
+     */
+    private function branchHours(mixed $hours): ?string
+    {
+        if (is_string($hours) && trim($hours) !== '') {
+            return trim($hours);
+        }
+
+        if (is_array($hours)) {
+            $parts = collect($hours)->flatten()->filter(fn ($part) => is_scalar($part) && trim((string) $part) !== '')->map(fn ($part) => trim((string) $part));
+
+            return $parts->isEmpty() ? null : mb_substr($parts->implode(' · '), 0, 300);
+        }
+
+        return null;
+    }
+
+    /**
      * Datos de un código postal: estado (con su clave de 2 letras en
      * state.code.2digit), ciudad (locality) y colonias (suburbs).
      * GET {geocodes}/zipcode/MX/44720 — sin token. Vacío si no existe.

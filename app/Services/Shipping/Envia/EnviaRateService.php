@@ -181,6 +181,9 @@ class EnviaRateService
                     'serviceId' => is_numeric($option['serviceId'] ?? null) ? (int) $option['serviceId'] : null,
                     // P. ej. "Door - Branch": a domicilio u ocurre (sucursal).
                     'dropOff' => is_string($option['dropOffDescription'] ?? null) ? $option['dropOffDescription'] : null,
+                    // Código de Envia: 0 puerta a puerta, 1 sucursal de origen (IFIX lleva
+                    // el paquete), 2 sucursal de destino (el cliente recoge), 3 ambas.
+                    'dropOffType' => is_int($option['dropOff'] ?? null) || (is_string($option['dropOff'] ?? null) && ctype_digit($option['dropOff'])) ? (int) $option['dropOff'] : null,
                     // Peso que cobra la paquetería según Envia (declarado o volumétrico):
                     // Envia aplica el divisor de cada servicio; aquí no se recalcula.
                     'billedWeight' => is_numeric($option['packageDetails']['totalWeight'] ?? null) ? (float) $option['packageDetails']['totalWeight'] : null,

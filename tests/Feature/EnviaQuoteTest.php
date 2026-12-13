@@ -425,10 +425,11 @@ class EnviaQuoteTest extends TestCase
         $this->fakeEnvia(['estafeta' => [
             $rate('express', 180, [
                 'serviceId' => 77,
+                'dropOff' => 0,
                 'dropOffDescription' => 'Door - Door',
                 'packageDetails' => ['totalWeight' => 6, 'weightUnit' => 'KG', 'details' => [['appliedWeightType' => 'volumetric', 'weight' => 6]]],
             ]),
-            $rate('ground', 150), // documentado como solo cotización
+            $rate('ground', 150, ['dropOff' => 1, 'dropOffDescription' => 'Sucursal a puerta']), // documentado como solo cotización
             $rate('local', 120),  // aprendido de un 1172 anterior
         ]]);
 
@@ -437,6 +438,10 @@ class EnviaQuoteTest extends TestCase
 
         $this->assertSame(77, $options['express']['serviceId']);
         $this->assertSame('Door - Door', $options['express']['dropOff']);
+        // Código numérico de Envia (1 = sucursal de origen); sin él, null.
+        $this->assertSame(0, $options['express']['dropOffType']);
+        $this->assertSame(1, $options['ground']['dropOffType']);
+        $this->assertNull($options['local']['dropOffType']);
         $this->assertEquals(6, $options['express']['billedWeight']);
         $this->assertSame('volumetric', $options['express']['billedWeightType']);
         $this->assertFalse($options['express']['quoteOnly']);

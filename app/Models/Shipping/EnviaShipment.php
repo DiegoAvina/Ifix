@@ -54,6 +54,7 @@ class EnviaShipment extends Model
         'box',
         'weight_kg',
         'origin',
+        'origin_branch',
         'destination',
         'order_reference',
         'tracking_number',
@@ -84,6 +85,7 @@ class EnviaShipment extends Model
         'box' => 'array',
         'weight_kg' => 'float',
         'origin' => 'array',
+        'origin_branch' => 'array',
         'destination' => 'array',
         'total_price' => 'float',
         'current_balance' => 'float',
@@ -165,6 +167,32 @@ class EnviaShipment extends Model
         ];
 
         $this->events = $events;
+    }
+
+    /**
+     * A dónde se entrega el paquete a la paquetería (instrucción para el
+     * personal). Solo para guías generadas.
+     */
+    public function handoffInstructions(): ?string
+    {
+        if (! $this->isGenerated()) {
+            return null;
+        }
+
+        $branch = $this->origin_branch;
+
+        if (is_array($branch) && filled($branch['code'] ?? null)) {
+            return sprintf(
+                'Llevar a sucursal %s %s · %s · %s · Horario: %s',
+                $this->option['carrierDescription'] ?? ucfirst($this->carrier),
+                $branch['code'],
+                $branch['name'] ?? '',
+                $branch['address'] ?? '',
+                $branch['hours'] ?? 'confírmalo con la sucursal',
+            );
+        }
+
+        return 'Recolección a domicilio: coordínala con la paquetería.';
     }
 
     public function statusLabel(): string

@@ -63,6 +63,7 @@ class EnviaSetting extends Model
         'exclude_branch_delivery',
         'exclude_branch_pickup',
         'branch_required_services',
+        'origin_branches',
         'max_label_price',
     ];
 
@@ -75,6 +76,7 @@ class EnviaSetting extends Model
         'exclude_branch_delivery' => 'boolean',
         'exclude_branch_pickup' => 'boolean',
         'branch_required_services' => 'array',
+        'origin_branches' => 'array',
         'max_label_price' => 'float',
     ];
 
@@ -166,15 +168,37 @@ class EnviaSetting extends Model
     }
 
     /**
-     * IFIX tiene una sucursal de origen configurada para servicios
-     * "Sucursal a puerta". Todavía no existe esa configuración (cómo se
-     * indica la sucursal a Envia está pendiente de investigar en su
-     * documentación): mientras devuelva false, esos servicios no se compran
-     * aunque se apague exclude_branch_pickup.
+     * Sucursal a la que IFIX lleva los paquetes de esa paquetería en los
+     * servicios "Sucursal a puerta" (copia guardada desde el panel), o null.
+     *
+     * @return array{code: string, name: string, address: string, hours: ?string}|null
      */
-    public function hasOriginBranch(): bool
+    public function originBranch(string $carrier): ?array
     {
-        return false;
+        $branch = collect($this->origin_branches ?? [])
+            ->first(fn ($branch, $key) => strcasecmp((string) $key, $carrier) === 0);
+
+        return is_array($branch) && filled($branch['code'] ?? null) ? $branch : null;
+    }
+
+    /**
+     * Hay sucursal de origen configurada para esa paquetería. Sin ella, sus
+     * servicios "Sucursal a puerta" no se compran aunque se apague
+     * exclude_branch_pickup (Envia los rechaza: error 1127).
+     */
+    public function hasOriginBranch(string $carrier): bool
+    {
+        return $this->originBranch($carrier) !== null;
+    }
+
+    /**
+     * La opción exige llevar el paquete a una sucursal: por su modalidad
+     * (dropOff) o porque Envia ya la rechazó por eso (1127).
+     */
+    public function needsOriginBranch(array $option): bool
+    {
+        return ServiceModality::picksUpAtBranch($option)
+            || $this->requiresOriginBranch((string) ($option['carrier'] ?? ''), (string) ($option['service'] ?? ''));
     }
 
     /**
@@ -208,13 +232,10 @@ class EnviaSetting extends Model
      */
     public function branchPickupBlocker(array $option): ?string
     {
-        $needsBranch = ServiceModality::picksUpAtBranch($option)
-            || $this->requiresOriginBranch((string) ($option['carrier'] ?? ''), (string) ($option['service'] ?? ''));
-
         return match (true) {
-            ! $needsBranch => null,
-            ! $this->hasOriginBranch() => 'Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada.',
-            $this->exclude_branch_pickup => 'Requiere llevar el paquete a una sucursal (excluido en el panel).',
+            ! $this->needsOriginBranch($option) => null,
+            ! $this->hasOriginBranch((string) ($option['carrier'] ?? '')) => 'Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada para esta paquetería.',
+            (bool) $this->exclude_branch_pickup => 'Requiere llevar el paquete a una sucursal (excluido en el panel).',
             default => null,
         };
     }

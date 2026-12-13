@@ -191,6 +191,14 @@ class EnviaLabelService
         $settings = EnviaSetting::current();
         $origin = $this->origin($settings, $quote);
         $destination = $this->destination($recipient, $quote);
+
+        // "Sucursal a puerta": IFIX lleva el paquete a su sucursal de origen,
+        // que Envia recibe como origin.branchCode (docs.envia.com/docs/drop-off-points).
+        $branch = $settings->needsOriginBranch($option) ? $settings->originBranch((string) $option['carrier']) : null;
+
+        if ($branch) {
+            $origin['branchCode'] = (string) $branch['code'];
+        }
         $reference = (string) ($order->reference ?: 'Pedido '.$order->id);
 
         $payload = [
@@ -230,6 +238,12 @@ class EnviaLabelService
 
         try {
             $shipment = $this->startAttempt($order, $quote, $option, $origin, $destination, $reference, $staff);
+
+            if ($branch) {
+                $shipment->origin_branch = $branch;
+                $shipment->addEvent("Entrega en sucursal de origen: {$branch['code']} · {$branch['name']}.");
+                $shipment->save();
+            }
 
             try {
                 $data = $this->envia->generate($payload);
@@ -327,7 +341,7 @@ class EnviaLabelService
             EnviaSetting::rememberQuoteOnly($shipment->carrier, $shipment->service);
         }
 
-        if ($e->isMissingOriginBranch()) {
+        if ($e->isMissingOriginBranch() && ! $shipment->origin_branch) {
             // Solo este servicio de esta paquetería, no la paquetería completa.
             EnviaSetting::rememberBranchRequired($shipment->carrier, $shipment->service);
         }
@@ -335,6 +349,7 @@ class EnviaLabelService
         $message = match (true) {
             $e->isInsufficientBalance() => 'Saldo insuficiente en Envia. Recarga saldo y vuelve a intentar.',
             $e->isQuoteOnlyService() => 'Envia indica que ese servicio solo es para cotizar. Elige otra opción.',
+            $e->isMissingOriginBranch() && $shipment->origin_branch => 'Envia rechazó la sucursal de origen '.($shipment->origin_branch['code'] ?? '').' para este servicio. Revísala en Tienda en línea → Envia → Sucursales de origen.',
             $e->isMissingOriginBranch() => 'Envia exige una sucursal de origen para ese servicio (hay que llevar el paquete a sucursal) y IFIX no tiene una configurada. Elige un servicio puerta a puerta.',
             default => $e->getMessage(),
         };
@@ -412,6 +427,9 @@ class EnviaLabelService
             $shipment->sandbox ? ', pruebas' : '',
         ));
 
+        // Instrucciones a los colaboradores: empacar, etiqueta y a dónde llevarlo.
+        app(ShipmentInstructionsNotifier::class)->send($shipment);
+
         return $shipment;
     }
 
@@ -488,6 +506,8 @@ class EnviaLabelService
         $shipment->save();
 
         $this->note($shipment->order, $staff, "Envia: verificado, la guía {$candidate['tracking_number']} sí se creó.");
+
+        app(ShipmentInstructionsNotifier::class)->send($shipment);
 
         return $shipment;
     }

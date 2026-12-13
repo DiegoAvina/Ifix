@@ -97,7 +97,7 @@
                         @foreach ($decision['candidates'] ?? [] as $position => $c)
                             <tr>
                                 <td style="{{ $cell }}">{{ $position + 1 }}</td>
-                                <td style="{{ $cell }}">{{ $c['carrier'] }} · {{ $c['service'] }}</td>
+                                <td style="{{ $cell }}">{{ $c['carrier'] }} · {{ $c['service'] }}@if ($c['branch'] ?? null) <div style="opacity:.7;font-size:.85em">Llevar a sucursal {{ $c['branch'] }}</div>@endif</td>
                                 <td style="{{ $cell }}">{{ $money($c['price']) }}</td>
                                 <td style="{{ $cell }}">{{ $c['days'] ?? '—' }}</td>
                                 <td style="{{ $cell }}">{{ $c['score'] }}</td>

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Exceptions\Shipping\EnviaException;
+use App\Mail\Orders\StaffShipmentInstructions;
 use App\Models\Shipping\EnviaQuote;
 use App\Models\Shipping\EnviaSetting;
 use App\Models\Shipping\EnviaShipment;
@@ -17,6 +18,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
 use InvalidArgumentException;
@@ -625,6 +627,138 @@ class EnviaLabelTest extends TestCase
         $this->assertNull(EnviaSetting::current()->branchPickupBlocker(['carrier' => 'dhl', 'service' => 'express']));
     }
 
+    // ── Sucursal de origen configurada e instrucciones ─────────────────
+
+    private const GDL01 = ['code' => 'GDL01', 'name' => 'GUADALAJARA', 'address' => 'CALZADA GONZÁLEZ GALLO, 535, GUADALAJARA, C.P. 44460', 'postal_code' => '44460', 'city' => 'GUADALAJARA', 'hours' => null];
+
+    private function withBranch(): void
+    {
+        // Sucursal configurada e interruptor apagado: los "Sucursal a puerta" se pueden comprar.
+        EnviaSetting::current()->update(['origin_branches' => ['paquetexpress' => self::GDL01], 'exclude_branch_pickup' => false]);
+    }
+
+    private function generatePayload(): array
+    {
+        return Http::recorded(fn (Request $request) => str_contains($request->url(), '/ship/generate/'))->first()[0]->data();
+    }
+
+    public function test_branch_pickup_sends_the_origin_branch_code_and_keeps_it(): void
+    {
+        $this->withBranch();
+        $this->fakeEnvia($this->generated(['carrier' => 'paquetexpress', 'service' => 'ground_od']));
+        $order = $this->order();
+
+        // Con el interruptor encendido también se rechaza a mano (ver EnviaBranchPickupTest); apagado, se compra.
+        $shipment = $this->generate($order, $this->branchQuote($order), option: 0);
+
+        $this->assertSame(EnviaShipment::GENERATED, $shipment->status);
+        $this->assertSame('GDL01', $this->generatePayload()['origin']['branchCode']);
+        $this->assertSame('Hacienda la venta', $this->generatePayload()['destination']['street']);
+        $this->assertSame('GDL01', $shipment->origin_branch['code']);
+        $this->assertSame('GDL01', $shipment->origin['branchCode']);
+        $this->assertStringContainsString('Llevar a sucursal Paquetexpress GDL01 · GUADALAJARA', $shipment->handoffInstructions());
+        $this->assertStringContainsString('Horario: confírmalo con la sucursal', $shipment->handoffInstructions());
+    }
+
+    public function test_door_to_door_never_sends_a_branch_code(): void
+    {
+        $this->withBranch();
+        $this->fakeEnvia($this->generated(['carrier' => 'paquetexpress', 'service' => 'ground']));
+        $order = $this->order();
+
+        $shipment = $this->generate($order, $this->branchQuote($order), option: 1);
+
+        $this->assertArrayNotHasKey('branchCode', $this->generatePayload()['origin']);
+        $this->assertNull($shipment->origin_branch);
+        $this->assertSame('Recolección a domicilio: coordínala con la paquetería.', $shipment->handoffInstructions());
+    }
+
+    public function test_rejected_origin_branch_is_reported_and_not_learned(): void
+    {
+        $this->withBranch();
+        $this->fakeEnvia(['meta' => 'error', 'error' => ['code' => 1127, 'description' => 'Invalid Option', 'message' => 'Origin branch code is required for branch to home service.']]);
+        $order = $this->order();
+
+        $shipment = $this->generate($order, $this->branchQuote($order), option: 0);
+
+        $this->assertSame(EnviaShipment::FAILED, $shipment->status);
+        $this->assertStringContainsString('Envia rechazó la sucursal de origen GDL01', $shipment->error_message);
+        $this->assertSame([], EnviaSetting::current()->branch_required_services ?? []);
+    }
+
+    public function test_collaborators_get_the_instructions_by_email(): void
+    {
+        Mail::fake();
+        config(['mail.order_notify' => ['bodega@ifix.test']]);
+        $this->withBranch();
+        $this->fakeEnvia($this->generated(['carrier' => 'paquetexpress', 'service' => 'ground_od']));
+        $order = $this->order();
+        $staff = $this->staff();
+
+        $shipment = $this->generate($order, $this->branchQuote($order), option: 0, staff: $staff);
+
+        Mail::assertQueued(StaffShipmentInstructions::class, 2);
+        Mail::assertQueued(StaffShipmentInstructions::class, fn ($mail) => $mail->hasTo('bodega@ifix.test'));
+        Mail::assertQueued(StaffShipmentInstructions::class, fn ($mail) => $mail->hasTo($staff->email));
+        $this->assertStringContainsString('Instrucciones enviadas por correo a 2 personas', collect($shipment->fresh()->events)->pluck('message')->implode("\n"));
+
+        $mail = new StaffShipmentInstructions($shipment->fresh());
+        $this->assertSame('[PRUEBA] Pedido '.$order->reference.': llevar a sucursal Paquetexpress GDL01', $mail->envelope()->subject);
+        $html = $mail->render();
+        $this->assertStringContainsString('Llévalo a la sucursal Paquetexpress GDL01', $html);
+        $this->assertStringContainsString('CALZADA GONZÁLEZ GALLO, 535', $html);
+        $this->assertStringContainsString('confírmalo con la sucursal antes de ir', $html);
+        $this->assertStringContainsString('7700112233', $html);
+        $this->assertStringContainsString('PRUEBA (sandbox de Envia)', $html);
+        // La etiqueta va adjunta.
+        $this->assertCount(1, $mail->attachments());
+    }
+
+    public function test_door_to_door_instructions_say_to_wait_for_the_pickup(): void
+    {
+        Mail::fake();
+        $this->fakeEnvia($this->generated());
+        $order = $this->order();
+
+        $shipment = $this->generate($order);
+
+        $mail = new StaffShipmentInstructions($shipment->fresh());
+        $this->assertStringContainsString('guía lista, espera la recolección', $mail->envelope()->subject);
+        $this->assertStringContainsString('Coordina la recolección con DHL', $mail->render());
+        Mail::assertQueued(StaffShipmentInstructions::class);
+    }
+
+    public function test_no_instructions_email_when_the_label_fails(): void
+    {
+        Mail::fake();
+        $this->fakeEnvia(['meta' => 'error', 'error' => ['code' => 1110, 'description' => 'Saldo', 'message' => 'Insufficient balance']]);
+        $order = $this->order();
+
+        $this->generate($order);
+
+        Mail::assertNothingQueued();
+    }
+
+    public function test_panel_shows_where_to_take_the_package(): void
+    {
+        $this->withBranch();
+        $order = $this->order();
+        $this->branchQuote($order);
+        $this->actingAs($this->staff(), 'staff');
+
+        Livewire::test(ManageOrder::class, ['record' => $order->getRouteKey()])
+            ->mountAction('envia_label')
+            ->assertSee('Llevar a sucursal GDL01 (GUADALAJARA)')
+            ->assertDontSee('No disponible');
+
+        $this->fakeEnvia($this->generated(['carrier' => 'paquetexpress', 'service' => 'ground_od']));
+        $this->generate($order, EnviaQuote::query()->latest('id')->first(), option: 0);
+
+        Livewire::test(ManageOrder::class, ['record' => $order->getRouteKey()])
+            ->assertSee('Entrega a la paquetería')
+            ->assertSee('Llevar a sucursal Paquetexpress GDL01');
+    }
+
     public function test_panel_shows_branch_pickup_options_disabled_with_the_reason(): void
     {
         $order = $this->order();
@@ -667,6 +801,7 @@ class EnviaLabelTest extends TestCase
 
     public function test_verification_finds_the_label_created_after_a_timeout(): void
     {
+        Mail::fake();
         $this->fakeEnvia(fn () => Http::failedConnection(), shipments: [
             ['id' => 555, 'tracking_number' => '7700999', 'folio' => 'F-9', 'service' => 'express', 'status' => 'Created', 'created_at' => now()->toDateTimeString(), 'grand_total' => 150, 'canceled' => 0, 'order_identifier' => 'IFIX-0042', 'consignee_name' => 'Ana López'],
             ['id' => 556, 'tracking_number' => '7700888', 'service' => 'ground', 'status' => 'Canceled', 'canceled' => 1],
@@ -697,6 +832,8 @@ class EnviaLabelTest extends TestCase
         $this->assertSame('7700999', $shipment->tracking_number);
         $this->assertSame(555, $shipment->envia_shipment_id);
         $this->assertSame(1, $this->generateRequests()); // nunca se reintentó
+        // Ya confirmada, el personal recibe las instrucciones (sin etiqueta adjunta: se baja de Envia).
+        Mail::assertQueued(StaffShipmentInstructions::class);
     }
 
     public function test_verification_that_it_was_not_created_allows_a_new_attempt(): void

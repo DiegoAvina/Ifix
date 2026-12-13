@@ -2,12 +2,20 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\Shipping\EnviaException;
+use App\Filament\Pages\EnviaSettingsPage;
 use App\Models\Shipping\EnviaQuote;
 use App\Models\Shipping\EnviaSetting;
 use App\Services\Shipping\Envia\CarrierSelector;
+use App\Services\Shipping\Envia\EnviaClient;
 use App\Services\Shipping\Envia\ServiceModality;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use Lunar\Admin\Models\Staff;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -86,7 +94,7 @@ class EnviaBranchPickupTest extends TestCase
 
         $this->assertSame('ground', $choice['option']['service']);
         $why = collect($choice['excluded'])->pluck('why', 'service');
-        $this->assertSame('Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada.', $why['Ground_od']);
+        $this->assertSame('Requiere llevar el paquete a una sucursal y IFIX no tiene sucursal de origen configurada para esta paquetería.', $why['Ground_od']);
         $this->assertSame('entrega en sucursal (el cliente tendría que recogerlo)', $why['Ground_do']);
     }
 
@@ -115,25 +123,126 @@ class EnviaBranchPickupTest extends TestCase
         $this->assertCount(2, $choice['excluded']);
     }
 
+    private const GDL01 = ['code' => 'GDL01', 'name' => 'GUADALAJARA', 'address' => 'CALZADA GONZÁLEZ GALLO, 535, GUADALAJARA, C.P. 44460', 'postal_code' => '44460', 'city' => 'GUADALAJARA', 'hours' => null];
+
     public function test_the_switch_applies_once_an_origin_branch_exists(): void
     {
-        // Simula la configuración futura de una sucursal de origen.
-        $withBranch = new class extends EnviaSetting
-        {
-            protected $table = 'envia_settings';
-
-            public function hasOriginBranch(): bool
-            {
-                return true;
-            }
-        };
+        $settings = $this->settings(['origin_branches' => ['paquetexpress' => self::GDL01]]);
         $branchOption = $this->option('ground_od', 24.36, 'Sucursal a puerta');
 
-        $withBranch->forceFill(['exclude_branch_pickup' => true]);
-        $this->assertSame('Requiere llevar el paquete a una sucursal (excluido en el panel).', $withBranch->branchPickupBlocker($branchOption));
+        $this->assertTrue($settings->hasOriginBranch('paquetexpress'));
+        $this->assertTrue($settings->hasOriginBranch('Paquetexpress'));
+        $this->assertSame('GDL01', $settings->originBranch('paquetexpress')['code']);
 
-        $withBranch->forceFill(['exclude_branch_pickup' => false]);
-        $this->assertNull($withBranch->branchPickupBlocker($branchOption));
+        // Encendido (por omisión): con sucursal, sigue fuera de la selección.
+        $this->assertSame('Requiere llevar el paquete a una sucursal (excluido en el panel).', $settings->branchPickupBlocker($branchOption));
+
+        $settings->exclude_branch_pickup = false;
+        $this->assertNull($settings->branchPickupBlocker($branchOption));
+
+        // La sucursal es por paquetería: DHL sin sucursal sigue bloqueado.
+        $dhl = ['carrier' => 'dhl', 'service' => 'ground_od', 'dropOff' => 'Sucursal a puerta'];
+        $this->assertFalse($settings->hasOriginBranch('dhl'));
+        $this->assertStringContainsString('no tiene sucursal de origen configurada', $settings->branchPickupBlocker($dhl));
+    }
+
+    public function test_with_a_branch_and_the_switch_off_selection_uses_branch_pickup_and_says_where(): void
+    {
+        $settings = $this->settings(['origin_branches' => ['paquetexpress' => self::GDL01], 'exclude_branch_pickup' => false]);
+
+        $choice = $this->select([
+            $this->option('ground_od', 24.36, 'Sucursal a puerta'),
+            $this->option('ground', 191.40, 'Puerta a puerta'),
+        ], $settings);
+
+        $this->assertSame('ground_od', $choice['option']['service']);
+        $this->assertSame('GDL01', $choice['candidates'][0]['branch']);
+        $this->assertNull($choice['candidates'][1]['branch']);
+    }
+
+    // ── Sucursales de Envia (GET /branches/{carrier}/MX) ────────────────
+
+    private function fakeBranches(): void
+    {
+        config(['envia.queries_url' => 'https://queries.test.envia.com', 'envia.token' => null]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'queries.test.envia.com/branches/paquetexpress/MX*' => Http::response([
+                ['branch_id' => 'GDL04', 'branch_code' => 'GDL04', 'branch_type' => 1, 'reference' => 'GUADALAJARA TONALA', 'distance' => 7.51, 'hours' => [],
+                    'address' => ['city' => 'TONALA', 'state' => 'JA', 'number' => '', 'street' => 'PERIFERICO ORIENTE, 399', 'locality' => 'TONALA', 'postalCode' => '45400', 'admission' => true, 'delivery' => true]],
+                ['branch_id' => 'GDL01', 'branch_code' => 'GDL01', 'branch_type' => 1, 'reference' => 'GUADALAJARA', 'distance' => 7.55, 'hours' => 'L-V 9:00-18:00',
+                    'address' => ['city' => 'GUADALAJARA', 'state' => 'JA', 'number' => '', 'street' => 'CALZADA GONZÁLEZ GALLO, 535', 'locality' => 'GUADALAJARA', 'postalCode' => '44460', 'admission' => true, 'delivery' => true]],
+                // Solo entrega (no recibe paquetes del remitente): se descarta.
+                ['branch_id' => 'GDL99', 'branch_code' => 'GDL99', 'branch_type' => 1, 'reference' => 'SOLO ENTREGA', 'distance' => 3,
+                    'address' => ['city' => 'GUADALAJARA', 'postalCode' => '44100', 'admission' => false, 'delivery' => true]],
+                ['branch_id' => null, 'reference' => 'SIN CÓDIGO'],
+            ]),
+            'queries.test.envia.com/branches/dhl/MX*' => Http::response(['statusCode' => 400, 'error' => 'Bad Request', 'message' => 'Invalid Action'], 400),
+        ]);
+    }
+
+    public function test_client_lists_branches_that_receive_packages(): void
+    {
+        $this->fakeBranches();
+
+        $branches = app(EnviaClient::class)->originBranches('paquetexpress', '44720');
+
+        $this->assertSame(['GDL04', 'GDL01'], array_column($branches, 'code'));
+        $this->assertSame('GUADALAJARA', $branches[1]['name']);
+        $this->assertSame('CALZADA GONZÁLEZ GALLO, 535, GUADALAJARA, C.P. 44460', $branches[1]['address']);
+        $this->assertSame('L-V 9:00-18:00', $branches[1]['hours']);
+        $this->assertNull($branches[0]['hours']); // [] en Envia: no se inventa
+        $this->assertSame(7.5, $branches[0]['distance_km']);
+
+        Http::assertSent(fn (Request $r) => str_starts_with($r->url(), 'https://queries.test.envia.com/branches/paquetexpress/MX?')
+            && $r['zipcode'] === '44720' && (int) $r['type'] === 1 && ! $r->hasHeader('Authorization'));
+
+        $this->expectException(EnviaException::class);
+        app(EnviaClient::class)->originBranches('dhl', '44720');
+    }
+
+    public function test_panel_saves_a_branch_from_the_envia_list(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $this->fakeBranches();
+        $this->settings(['carriers' => ['paquetexpress', 'dhl'], 'sender_postcode' => '44720', 'sender_city' => 'Guadalajara', 'sender_state' => 'JA']);
+        $this->actingAs(Staff::query()->create(['first_name' => 'Diego', 'last_name' => 'IFIX', 'email' => 'staff@example.com', 'password' => bcrypt('password'), 'admin' => true]), 'staff');
+
+        Livewire::test(EnviaSettingsPage::class)
+            ->assertSee('Sucursales de origen')
+            ->assertSee('Sucursal Paquetexpress')
+            ->fillForm(['origin_branch_codes' => ['paquetexpress' => 'GDL01']])
+            ->call('save')
+            ->assertNotified('Configuración de Envia guardada');
+
+        $saved = EnviaSetting::current()->originBranch('paquetexpress');
+        $this->assertSame('GDL01', $saved['code']);
+        $this->assertSame('L-V 9:00-18:00', $saved['hours']);
+        $this->assertFalse(EnviaSetting::current()->hasOriginBranch('dhl'));
+
+        // Un código que Envia no devuelve no se guarda (y no cambia lo anterior).
+        Livewire::test(EnviaSettingsPage::class)
+            ->fillForm(['origin_branch_codes' => ['paquetexpress' => 'GDL99']])
+            ->call('save')
+            ->assertNotified('No se guardó la sucursal de Paquetexpress');
+        $this->assertSame('GDL01', EnviaSetting::current()->originBranch('paquetexpress')['code']);
+
+        // Vaciarlo quita la sucursal.
+        Livewire::test(EnviaSettingsPage::class)
+            ->fillForm(['origin_branch_codes' => ['paquetexpress' => null]])
+            ->call('save');
+        $this->assertFalse(EnviaSetting::current()->hasOriginBranch('paquetexpress'));
+    }
+
+    public function test_numeric_drop_off_type_wins_over_the_text(): void
+    {
+        $this->assertSame(['origin' => 'branch', 'destination' => 'door'], ServiceModality::of(['dropOffType' => 1, 'dropOff' => 'Puerta a puerta']));
+        $this->assertSame(['origin' => 'door', 'destination' => 'door'], ServiceModality::of(['dropOffType' => 0, 'serviceDescription' => 'Ocurre - domicilio']));
+        $this->assertSame(['origin' => 'door', 'destination' => 'branch'], ServiceModality::of(['dropOffType' => 2]));
+        $this->assertSame(['origin' => 'branch', 'destination' => 'branch'], ServiceModality::of(['dropOffType' => 3]));
+        // Código desconocido o ausente: se usa el texto.
+        $this->assertSame(['origin' => 'branch', 'destination' => 'door'], ServiceModality::of(['dropOffType' => 9, 'dropOff' => 'Sucursal a puerta']));
+        $this->assertSame(['origin' => 'branch', 'destination' => 'door'], ServiceModality::of(['dropOffType' => null, 'dropOff' => 'Sucursal a puerta']));
     }
 
     public function test_door_to_door_and_unknown_modalities_are_never_blocked(): void

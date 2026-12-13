@@ -6,7 +6,8 @@ namespace App\Services\Shipping\Envia;
  * Modalidad de un servicio cotizado: dónde se entrega el paquete a la
  * paquetería (origen) y dónde lo recibe el cliente (destino).
  *
- * Envia lo describe en "dropOff" (dropOffDescription): "Puerta a puerta",
+ * Envia lo da como código en "dropOffType" (dropOff numérico) y como texto
+ * en "dropOff" (dropOffDescription): "Puerta a puerta",
  * "Sucursal a puerta", "Puerta a sucursal" (o en inglés "Door - Branch").
  * Si no viene, en el nombre del servicio ("Ocurre - domicilio",
  * "Domicilio - ocurre"). La primera parte es el ORIGEN; la última, el DESTINO.
@@ -20,6 +21,18 @@ final class ServiceModality
 
     public const BRANCH = 'branch';
 
+    /**
+     * dropOff numérico (sandbox 13/12/2026: 0 "Puerta a puerta", 1 "Sucursal
+     * a puerta", 2 "Puerta a sucursal"; 3 = ambas según
+     * docs.envia.com/reference/carrier-branches).
+     */
+    private const TYPES = [
+        0 => ['origin' => self::DOOR, 'destination' => self::DOOR],
+        1 => ['origin' => self::BRANCH, 'destination' => self::DOOR],
+        2 => ['origin' => self::DOOR, 'destination' => self::BRANCH],
+        3 => ['origin' => self::BRANCH, 'destination' => self::BRANCH],
+    ];
+
     private const BRANCH_WORDS = '/\b(sucursal|branch|ocurre|office|oficina)\b/u';
 
     private const DOOR_WORDS = '/\b(puerta|door|domicilio|home|address)\b/u';
@@ -29,6 +42,13 @@ final class ServiceModality
      */
     public static function of(array $option): array
     {
+        // Código numérico de Envia (dropOff en la cotización): el dato más fiable.
+        $type = $option['dropOffType'] ?? null;
+
+        if (is_int($type) && isset(self::TYPES[$type])) {
+            return self::TYPES[$type];
+        }
+
         foreach ([$option['dropOff'] ?? null, $option['serviceDescription'] ?? null] as $text) {
             $parts = self::parts($text);
 
