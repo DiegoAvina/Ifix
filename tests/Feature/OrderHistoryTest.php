@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lunar\Models\Order;
 use Lunar\Models\OrderLine;
@@ -44,8 +46,8 @@ class OrderHistoryTest extends TestCase
 
     public function test_order_history_lists_what_was_ordered(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $user = User::factory()->create();
         $order = $this->orderFor($user, 'Shampoo de prueba 500 ml');
@@ -64,8 +66,8 @@ class OrderHistoryTest extends TestCase
 
     public function test_order_history_never_shows_other_customers_orders(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $user = User::factory()->create();
         $this->orderFor(User::factory()->create(), 'Producto de otra persona');

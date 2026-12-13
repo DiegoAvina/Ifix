@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\AboutPageSettings;
 use App\Models\AboutPage;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
 use Lunar\Admin\Models\Staff;
@@ -18,7 +19,7 @@ class AboutPageTest extends TestCase
         parent::setUp();
 
         // Canal, grupo de clientes y páginas legales: la página lee el catálogo real.
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
     }
 
     public function test_page_shows_default_content_before_being_edited(): void

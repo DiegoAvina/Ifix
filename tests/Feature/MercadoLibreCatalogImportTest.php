@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Services\Storefront\ProductService;
+use App\Services\Storefront\StorefrontAvailabilityQuery;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Http\UploadedFile;
-use App\Services\Storefront\StorefrontAvailabilityQuery;
 use Lunar\Models\Product;
 use Lunar\Models\ProductVariant;
 use Tests\TestCase;
@@ -39,7 +41,7 @@ class MercadoLibreCatalogImportTest extends TestCase
 
     public function test_unverified_import_is_idempotently_staged_without_creating_lunar_products(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
         $file = $this->writeCsv([[
             'source_id' => 'MLM1234567890',
             'source_url' => 'https://www.mercadolibre.com.mx/fixture',
@@ -62,7 +64,7 @@ class MercadoLibreCatalogImportTest extends TestCase
 
     public function test_publish_option_never_creates_a_product_from_unverified_data(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
         $file = $this->writeCsv([[
             'source_id' => 'MLM1234567891',
             'source_url' => 'https://www.mercadolibre.com.mx/fixture',
@@ -86,7 +88,7 @@ class MercadoLibreCatalogImportTest extends TestCase
 
     public function test_duplicate_skus_across_source_items_are_rejected(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
         $file = $this->writeCsv([
             [
                 'source_id' => 'MLM1234567893',
@@ -112,7 +114,7 @@ class MercadoLibreCatalogImportTest extends TestCase
 
     public function test_reimport_does_not_overwrite_price_or_stock_after_product_creation(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
         $file = $this->writeCsv([[
             'source_id' => 'MLM1234567892',
             'source_url' => 'https://www.mercadolibre.com.mx/fixture',
@@ -176,7 +178,7 @@ class MercadoLibreCatalogImportTest extends TestCase
         $this->assertTrue(app(StorefrontAvailabilityQuery::class)
             ->apply(Product::query()->whereKey($product->id))
             ->exists());
-        $presentation = collect(app(\App\Services\Storefront\ProductService::class)
+        $presentation = collect(app(ProductService::class)
             ->find($product->id)->specifications)
             ->first(fn ($specification) => $specification->label === 'Presentación');
         $this->assertSame('Test pack', $presentation?->value);

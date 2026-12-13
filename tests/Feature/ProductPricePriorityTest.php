@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Services\Storefront\ProductPriceService;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lunar\Models\Currency;
 use Lunar\Models\CustomerGroup;
@@ -28,8 +30,8 @@ class ProductPricePriorityTest extends TestCase
 
     public function test_retail_price_wins_over_base_price_and_base_is_used_when_alone(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $variant = ProductVariant::query()->firstOrFail();
         $variant->prices()->delete();

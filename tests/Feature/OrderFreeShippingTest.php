@@ -8,16 +8,19 @@ use App\Models\User;
 use App\Services\Order\FreeShippingService;
 use App\Services\Payment\MercadoPagoService;
 use App\Services\Payment\PaymentWebhookService;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use InvalidArgumentException;
+use Livewire\Livewire;
 use Lunar\Admin\Filament\Resources\OrderResource\Pages\ManageOrder;
 use Lunar\Admin\Models\Staff;
+use Lunar\DataTypes\ShippingOption;
 use Lunar\Models\Order;
 use Lunar\Models\OrderLine;
 use Lunar\Models\ProductVariant;
 use Lunar\Models\Transaction;
-use Livewire\Livewire;
 use Mockery\MockInterface;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -32,8 +35,8 @@ class OrderFreeShippingTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $this->variant = ProductVariant::query()->firstOrFail();
         $this->variant->update(['stock' => 5, 'backorder' => 0, 'purchasable' => 'in_stock']);
@@ -67,7 +70,7 @@ class OrderFreeShippingTest extends TestCase
 
         OrderLine::factory()->create([
             'order_id' => $order->id,
-            'purchasable_type' => \Lunar\DataTypes\ShippingOption::class,
+            'purchasable_type' => ShippingOption::class,
             'purchasable_id' => 1,
             'type' => 'shipping',
             'description' => 'Envío estándar',

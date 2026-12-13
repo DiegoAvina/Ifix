@@ -7,6 +7,8 @@ use App\Mail\Orders\OrderPaymentReceived;
 use App\Models\User;
 use App\Services\Payment\MercadoPagoService;
 use App\Services\Payment\PaymentWebhookService;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Lunar\Models\Order;
@@ -28,8 +30,8 @@ class SyncMercadoPagoPaymentTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $this->variant = ProductVariant::query()->firstOrFail();
         $this->variant->update(['stock' => 10, 'backorder' => 0, 'purchasable' => 'in_stock']);

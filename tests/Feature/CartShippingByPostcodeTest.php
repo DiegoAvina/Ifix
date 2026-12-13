@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\Shipping\ShippingExtendedPostcode;
 use App\Models\Shipping\ShippingSetting;
 use App\Services\Shipping\StandardShippingModifier;
-use Lunar\Facades\ShippingManifest;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Lunar\Facades\ShippingManifest;
 use Lunar\Models\Cart;
 use Lunar\Models\Channel;
 use Lunar\Models\Country;
@@ -24,8 +26,8 @@ class CartShippingByPostcodeTest extends TestCase
 
     private function cartTo(string $postcode, int $quantity = 1): Cart
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         // Sin envío gratis, para ver el costo completo en cualquier monto.
         ShippingSetting::query()->first()->update(['free_shipping_from' => null]);

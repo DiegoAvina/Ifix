@@ -3,9 +3,13 @@
 namespace Tests\Feature;
 
 use App\Services\Storefront\Catalog\Filters\AvailabilityFilter;
+use App\Services\Storefront\Catalog\Filters\BrandFilter;
 use App\Services\Storefront\Catalog\Query\AvailabilityQuery;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
+use Lunar\Models\Brand;
 use Lunar\Models\Product;
 use Lunar\Models\ProductVariant;
 use Tests\TestCase;
@@ -40,8 +44,8 @@ class CatalogAvailabilityFilterTest extends TestCase
 
     public function test_brand_filter_ignores_draft_products(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $published = Product::query()->where('status', 'published')->firstOrFail();
         $brand = $published->brand;
@@ -51,11 +55,11 @@ class CatalogAvailabilityFilterTest extends TestCase
         $draft = $published->replicate();
         $draft->status = 'draft';
         $draft->save();
-        $onlyDrafts = \Lunar\Models\Brand::query()->create(['name' => 'Solo borradores']);
+        $onlyDrafts = Brand::query()->create(['name' => 'Solo borradores']);
         $published->replicate()->fill(['status' => 'draft', 'brand_id' => $onlyDrafts->id])->save();
 
         $this->app->instance('request', Request::create('/productos', 'GET'));
-        $options = collect(app(\App\Services\Storefront\Catalog\Filters\BrandFilter::class)->build()->options)->keyBy('label');
+        $options = collect(app(BrandFilter::class)->build()->options)->keyBy('label');
 
         $this->assertSame($publishedCount, $options[$brand->name]->count);
         $this->assertFalse($options->has('Solo borradores'));
@@ -63,8 +67,8 @@ class CatalogAvailabilityFilterTest extends TestCase
 
     public function test_query_filters_by_stock_and_ignores_empty_values(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $soldOut = ProductVariant::query()->firstOrFail();
         $soldOut->update(['stock' => 0]);

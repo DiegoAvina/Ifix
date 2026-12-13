@@ -4,9 +4,10 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\LegalPageResource\Pages\EditLegalPage;
 use App\Models\LegalPage;
+use Database\Seeders\LegalPageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Lunar\Admin\Models\Staff;
 use Livewire\Livewire;
+use Lunar\Admin\Models\Staff;
 use Tests\TestCase;
 
 class TermsOfServiceTest extends TestCase
@@ -17,7 +18,7 @@ class TermsOfServiceTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\LegalPageSeeder::class);
+        $this->seed(LegalPageSeeder::class);
     }
 
     public function test_terms_page_is_public_and_linked_from_footer_and_registration(): void
@@ -52,7 +53,7 @@ class TermsOfServiceTest extends TestCase
     {
         LegalPage::query()->where('slug', LegalPage::TERMS)->update(['content' => '<p>Texto propio</p>']);
 
-        $this->seed(\Database\Seeders\LegalPageSeeder::class);
+        $this->seed(LegalPageSeeder::class);
 
         $this->assertSame('<p>Texto propio</p>', LegalPage::query()->where('slug', LegalPage::TERMS)->value('content'));
     }

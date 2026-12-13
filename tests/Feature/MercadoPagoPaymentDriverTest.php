@@ -2,8 +2,9 @@
 
 namespace Tests\Feature;
 
-use App\PaymentTypes\MercadoPagoPayment;
 use App\Models\User;
+use App\PaymentTypes\MercadoPagoPayment;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lunar\Admin\Models\Staff;
 use Lunar\Facades\Payments;
@@ -17,7 +18,7 @@ class MercadoPagoPaymentDriverTest extends TestCase
 
     private function paidOrder(): array
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
 
         $order = Order::factory()->create([
             'user_id' => User::factory()->create()->id,

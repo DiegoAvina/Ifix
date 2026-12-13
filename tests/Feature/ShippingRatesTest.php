@@ -11,8 +11,8 @@ use App\Services\Shipping\ShippingEstimateService;
 use App\Services\Shipping\ShippingRateCalculator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
-use Lunar\Admin\Models\Staff;
 use Livewire\Livewire;
+use Lunar\Admin\Models\Staff;
 use Tests\TestCase;
 
 class ShippingRatesTest extends TestCase

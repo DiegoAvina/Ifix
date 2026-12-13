@@ -8,7 +8,11 @@ use App\Mail\Orders\StaffNewOrder;
 use App\Models\User;
 use App\Services\Payment\MercadoPagoService;
 use App\Services\Payment\PaymentWebhookService;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Lunar\Admin\Models\Staff;
 use Lunar\Models\Order;
@@ -28,8 +32,8 @@ class StaffOrderNotificationTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $this->variant = ProductVariant::query()->firstOrFail();
         $this->variant->update(['stock' => 10, 'backorder' => 0, 'purchasable' => 'in_stock']);
@@ -137,7 +141,7 @@ class StaffOrderNotificationTest extends TestCase
     public function test_mail_diagnostics_reports_stuck_queue_and_missing_scheduler(): void
     {
         config(['mail.default' => 'log', 'queue.default' => 'database']);
-        \Illuminate\Support\Facades\DB::table('jobs')->insert([
+        DB::table('jobs')->insert([
             'queue' => 'default',
             'payload' => json_encode(['displayName' => StaffNewOrder::class]),
             'attempts' => 0,
@@ -152,9 +156,9 @@ class StaffOrderNotificationTest extends TestCase
             ->expectsOutputToContain('Nadie recibe el aviso de pedido nuevo')
             ->assertFailed();
 
-        \Illuminate\Support\Facades\Cache::forever('scheduler.heartbeat', now()->toIso8601String());
+        Cache::forever('scheduler.heartbeat', now()->toIso8601String());
         $this->staff('admin@ifix.test', admin: true);
-        \Illuminate\Support\Facades\DB::table('jobs')->delete();
+        DB::table('jobs')->delete();
         config(['mail.default' => 'array']);
 
         $this->artisan('correos:diagnostico --enviar=prueba@ifix.test')

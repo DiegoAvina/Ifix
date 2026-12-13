@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\LegalPageResource\Pages;
 
 use App\Filament\Resources\LegalPageResource;
-use App\Models\LegalPage;
 use Filament\Actions;
 use Filament\Resources\Pages\EditRecord;
 

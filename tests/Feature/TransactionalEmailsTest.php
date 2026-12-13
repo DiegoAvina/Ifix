@@ -7,10 +7,11 @@ use App\Mail\Orders\OrderDispatched;
 use App\Mail\Orders\OrderPaymentOffline;
 use App\Mail\Orders\OrderPaymentReceived;
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Lunar\Models\Language;
 use Lunar\Models\Order;
 use Lunar\Models\OrderAddress;
 use Lunar\Models\OrderLine;
@@ -23,8 +24,8 @@ class TransactionalEmailsTest extends TestCase
 
     private function order(): Order
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $order = Order::factory()->create([
             'reference' => 'IFX-1001',

@@ -4,8 +4,8 @@ namespace Tests\Feature;
 
 use App\Data\BrandData;
 use App\Data\InventoryData;
-use App\Data\ProductData;
 use App\Data\PriceData;
+use App\Data\ProductData;
 use Illuminate\Support\Facades\View;
 use Tests\TestCase;
 

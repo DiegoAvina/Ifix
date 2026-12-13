@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lunar\Admin\Models\Staff;
 use Tests\TestCase;
@@ -21,7 +22,7 @@ class PanelBrandingTest extends TestCase
 
     public function test_panel_menu_is_in_spanish_and_store_locale_is_untouched(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
 
         $this->actingAs(Staff::query()->create([
             'first_name' => 'Admin',

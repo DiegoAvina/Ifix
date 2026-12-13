@@ -7,6 +7,7 @@ use App\Mail\Orders\OrderPaymentReceived;
 use App\Models\User;
 use App\Services\Payment\MercadoPagoService;
 use App\Services\Payment\PaymentWebhookService;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Lunar\Models\Order;
@@ -21,7 +22,7 @@ class PaymentConfirmationEmailTest extends TestCase
 
     private function order(?string $contactEmail = 'cliente@ejemplo.test', ?int $userId = null): Order
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
 
         $order = Order::factory()->create([
             'user_id' => $userId,

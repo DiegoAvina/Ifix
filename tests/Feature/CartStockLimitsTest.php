@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Services\Checkout\CheckoutService;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
 use Lunar\Models\Cart;
@@ -26,8 +28,8 @@ class CartStockLimitsTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $this->variant = ProductVariant::query()
             ->whereHas('product', fn ($q) => $q->where('status', 'published'))

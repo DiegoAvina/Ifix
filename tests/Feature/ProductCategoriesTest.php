@@ -4,8 +4,11 @@ namespace Tests\Feature;
 
 use App\Services\Storefront\CategoryService;
 use App\Services\Storefront\CollectionService;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Database\Seeders\IfixCategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Lunar\Models\Collection;
 use Lunar\Models\CollectionGroup;
 use Lunar\Models\Product;
@@ -22,8 +25,8 @@ class ProductCategoriesTest extends TestCase
      */
     private function assignProducts(): array
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $products = Product::query()->orderBy('id')->take(2)->get();
 
@@ -58,8 +61,8 @@ class ProductCategoriesTest extends TestCase
 
     public function test_seeder_assigns_known_skus_and_skips_missing_ones(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $variant = ProductVariant::query()->firstOrFail();
         $variant->update(['sku' => 'IFX-AXID-1L']);
@@ -124,7 +127,7 @@ class ProductCategoriesTest extends TestCase
         $response = $this->get(route('catalog.index'))->assertOk();
 
         // Pestañas de categoría: nombre y, a un lado, su número de productos.
-        $tabs = \Illuminate\Support\Str::between($response->getContent(), 'aria-label="Categorías"', '</nav>');
+        $tabs = Str::between($response->getContent(), 'aria-label="Categorías"', '</nav>');
         $this->assertMatchesRegularExpression('/Limpieza\s*<span[^>]*>1<\/span>/', $tabs);
         $this->assertStringNotContainsString('Productos destacados', $tabs);
     }

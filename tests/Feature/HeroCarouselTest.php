@@ -6,6 +6,7 @@ use App\Filament\Resources\HeroSlideResource\Pages\CreateHeroSlide;
 use App\Models\HeroSlide;
 use App\Services\Storefront\HeroService;
 use App\Services\Storefront\ProductPriceService;
+use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -71,7 +72,7 @@ class HeroCarouselTest extends TestCase
 
     public function test_homepage_renders_carousel_only_with_several_slides(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
 
         $this->slide(['title' => 'Oferta uno']);
 
@@ -84,7 +85,7 @@ class HeroCarouselTest extends TestCase
 
     public function test_homepage_falls_back_when_all_slides_expired(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
 
         $this->slide(['title' => 'Oferta vencida', 'ends_at' => now()->subMinute()]);
 

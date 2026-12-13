@@ -3,8 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lunar\Facades\CartSession;
+use Lunar\Models\Country;
+use Lunar\Models\Customer;
 use Lunar\Models\ProductVariant;
 use Tests\TestCase;
 
@@ -38,7 +42,7 @@ class CheckoutCustomerTest extends TestCase
     public function test_checkout_reuses_an_existing_customer(): void
     {
         $user = User::factory()->create();
-        $customer = \Lunar\Models\Customer::create([
+        $customer = Customer::create([
             'first_name' => 'Existing',
             'last_name' => 'Customer',
         ]);
@@ -53,8 +57,8 @@ class CheckoutCustomerTest extends TestCase
 
     public function test_checkout_country_selector_contains_mexico_as_the_default(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $user = User::factory()->create();
 
@@ -67,7 +71,7 @@ class CheckoutCustomerTest extends TestCase
 
         $this->get(route('checkout.index'))
             ->assertOk()
-            ->assertSee('<option value="'.\Lunar\Models\Country::query()->where('iso2', 'MX')->value('id').'" selected>', false)
+            ->assertSee('<option value="'.Country::query()->where('iso2', 'MX')->value('id').'" selected>', false)
             ->assertSee('México');
     }
 }

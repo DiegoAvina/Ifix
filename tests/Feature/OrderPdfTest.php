@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lunar\Models\Order;
 use Lunar\Models\Transaction;
@@ -15,7 +16,7 @@ class OrderPdfTest extends TestCase
 
     private function order(array $attributes = []): Order
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
+        $this->seed(DatabaseSeeder::class);
 
         return Order::factory()->create([
             'user_id' => User::factory()->create()->id,

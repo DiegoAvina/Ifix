@@ -5,9 +5,10 @@ namespace Tests\Feature;
 use App\Filament\Resources\LegalPageResource\Pages\EditLegalPage;
 use App\Models\LegalPage;
 use App\Models\User;
+use Database\Seeders\LegalPageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Lunar\Admin\Models\Staff;
 use Livewire\Livewire;
+use Lunar\Admin\Models\Staff;
 use Tests\TestCase;
 
 class PrivacyNoticeTest extends TestCase
@@ -18,7 +19,7 @@ class PrivacyNoticeTest extends TestCase
     {
         parent::setUp();
 
-        $this->seed(\Database\Seeders\LegalPageSeeder::class);
+        $this->seed(LegalPageSeeder::class);
     }
 
     private function registration(array $overrides = []): array

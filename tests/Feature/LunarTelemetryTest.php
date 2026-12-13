@@ -23,7 +23,7 @@ class LunarTelemetryTest extends TestCase
     {
         $telemetry = new SafeTelemetryService($this->insights());
 
-        Cache::put($telemetry->getCacheKey(), new \stdClass(), 86400);
+        Cache::put($telemetry->getCacheKey(), new \stdClass, 86400);
 
         $this->assertTrue($telemetry->shouldRun());
         $this->assertNull(Cache::get($telemetry->getCacheKey()));

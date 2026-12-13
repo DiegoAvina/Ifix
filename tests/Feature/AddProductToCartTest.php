@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Lunar\Models\ProductVariant;
 use Tests\TestCase;
@@ -12,8 +14,8 @@ class AddProductToCartTest extends TestCase
 
     public function test_available_lunar_product_can_be_added_to_the_cart(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $variant = ProductVariant::query()->firstOrFail();
 

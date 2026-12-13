@@ -5,13 +5,13 @@ namespace Tests\Feature;
 use App\Support\LunarAttribute;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Livewire\Livewire;
 use Lunar\Admin\Filament\Resources\ProductResource\Pages\EditProduct;
 use Lunar\Admin\Filament\Resources\ProductResource\Pages\ListProducts;
 use Lunar\Admin\Models\Staff;
 use Lunar\Models\Attribute;
 use Lunar\Models\Product;
 use Lunar\Models\ProductType;
-use Livewire\Livewire;
 use Tests\TestCase;
 
 class LunarProductAttributesTest extends TestCase

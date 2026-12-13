@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Services\Cart\CartService;
 use App\Services\Storefront\CollectionService;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
 use Lunar\Models\Product;
@@ -16,8 +18,8 @@ class UnverifiedProductVisibilityTest extends TestCase
 
     public function test_draft_products_cannot_be_viewed_or_added_to_cart(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $product = Product::query()->firstOrFail();
         $variant = ProductVariant::query()->where('product_id', $product->id)->firstOrFail();
@@ -36,8 +38,8 @@ class UnverifiedProductVisibilityTest extends TestCase
 
     public function test_draft_products_are_excluded_from_homepage_collections(): void
     {
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         Product::query()->update(['status' => 'draft']);
 
