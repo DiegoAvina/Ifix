@@ -14,7 +14,7 @@ Documentación oficial: https://docs.envia.com/docs/getting-started
 | 4 | Generación de guías (anti-duplicados, solo sandbox) | ✅ Infraestructura lista; falta la primera guía real de prueba en sandbox |
 | 5 | Selección automática al confirmarse el pago (caja, cotización, paquetería) | ✅ |
 | 6 | Generación automática de guías (interruptor apagado, límites, revisión manual) | Pendiente |
-| 7 | Rastreo (webhook oficial + respaldo programado), estado "Entregado" | ✅ Local; falta la prueba con una guía real de sandbox |
+| 7 | Rastreo (webhook oficial + respaldo programado), estados "Enviado" y "Entregado" | ✅ Probado en sandbox con el respaldo; el aviso firmado se confirma en producción |
 | 8 | Notificaciones al cliente | Pendiente |
 | 9 | "Mis envíos" en la cuenta del cliente | Pendiente |
 | 10 | Panel de envíos (listado, costos, rentabilidad) | Pendiente |
@@ -352,7 +352,17 @@ El recuadro **Guía de envío** del pedido muestra el estado de rastreo y el avi
 
 ### Probar en local
 
-No hay guías reales en sandbox todavía, así que los avisos se simulan firmados con el secreto (`tests/Feature/EnviaTrackingTest.php`). La prueba de punta a punta (Envia → túnel → IFIX) requiere generar una guía de sandbox, que necesita autorización.
+Los avisos firmados se simulan con el secreto (`tests/Feature/EnviaTrackingTest.php`).
+
+### Prueba en sandbox (13/12/2026)
+
+Prueba autorizada de punta a punta con una guía de sandbox (Estafeta Metropolitano, guía `6200000000112T00024735`, pedido local #4, caja SIMULADA: excepción única, fuera del flujo normal). Resultados:
+
+- `POST /ship/webhooktest/` (`{carrier, trackingNumber, status}`) responde `{"meta":"webhooktest","data":{"message":"success"}}` y manda el aviso **sin firma ni encabezados `X-Webhook-*`**: `/webhooks/envia` lo rechaza (401), como debe.
+- Con el webhook `simpleTracking` activo y la URL correcta, **no llegó ningún aviso firmado** en sandbox tras cambiar el estado (más de un minuto de espera). El aviso firmado solo se podrá observar en producción.
+- El estado sí cambia en Envia: `envia:rastrear` vio `Created` → `Picked Up` (pedido → "Enviado") → `Delivered` (pedido → "Entregado"), sin correos ni trabajos en cola, y sin guardar datos del destinatario. **En sandbox, el respaldo es el camino que funciona.**
+- `/ship/generaltrack/` devuelve las fechas (`deliveredAt`) en hora del centro de México, no en UTC (p. ej. `12:18:50` para un cambio hecho a las `18:18:50` UTC). Por eso la hora del estado consultado es la de la consulta.
+- Paquetexpress "Ocurre - domicilio" (`ground_od`) rechaza la guía con el error 1127 ("Origin branch code is required for branch to home service"): exige un código de sucursal de origen que IFIX no tiene configurado.
 
 ## Pruebas con datos estimados (sandbox)
 
@@ -389,5 +399,5 @@ El modo prueba se niega a correr si `ENVIA_BASE_URL` no es el sandbox. No genera
 - Campos de `GET /shipments` para reconocer una guía (nombres `consignee_*`, formato de `created_at`, si `tracking_number` viene arriba o en `packages`): se confirman con la primera verificación real.
 - Si el saldo de sandbox se cobra y cómo se recarga: la documentación se contradice.
 - Valor de `meta` al generar una guía (no documentado); hoy se acepta cualquiera distinto de `"error"` con `data`.
-- Rastreo: si el webhook firmado también manda `Authorization: Bearer` (la guía dice que sí; si no llega, se acepta solo con la firma), qué valores de `status` manda en la práctica y si `created_at` siempre viene. Se confirma con la primera guía de sandbox.
+- Rastreo: si el webhook firmado también manda `Authorization: Bearer` (la guía dice que sí; si no llega, se acepta solo con la firma), qué valores de `status` manda en la práctica y si `created_at` siempre viene. **En sandbox no llegan avisos firmados** (ver "Prueba en sandbox"): se confirma con la primera guía real en producción.
 - Rastreo: qué responde `/ship/generaltrack/` para una guía inexistente y cuántas guías acepta por consulta (se usan lotes de 10; el error 1129 indica demasiadas).
