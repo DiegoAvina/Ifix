@@ -319,8 +319,8 @@
                                 @if ($shippingEstimate->postcodeKnown)
                                     Zona {{ $shippingEstimate->zoneName }} ·
                                 @endif
-                                Llega entre el {{ $shippingEstimate->from->translatedFormat('d \d\e F') }}
-                                y el {{ $shippingEstimate->to->translatedFormat('d \d\e F') }}.
+                                Llega entre el {{ $shippingEstimate->from->locale('es')->translatedFormat('d \d\e F') }}
+                                y el {{ $shippingEstimate->to->locale('es')->translatedFormat('d \d\e F') }}.
                             </p>
                             @if ($shippingEstimate->extendedZone)
                                 {{-- Zona extendida: la paquetería cobra un cargo extra y tarda más. --}}

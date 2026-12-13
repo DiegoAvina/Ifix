@@ -25,7 +25,7 @@
 
             <p class="mt-2 text-secondary">
                 Pedido <span class="font-semibold text-on-surface">#{{ $order->reference }}</span>
-                — {{ $order->createdAt->translatedFormat('d \d\e F, Y') }}
+                — {{ $order->createdAt->locale('es')->translatedFormat('d \d\e F, Y') }}
             </p>
 
             <span @class([

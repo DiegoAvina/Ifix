@@ -572,17 +572,25 @@ if (!data.success) {
 
 }'
 
-    class="min-w-0 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm sm:p-7 lg:sticky lg:top-28">
+    class="min-w-0 rounded-3xl border border-neutral-200 bg-white p-5 sm:p-8">
 
 
     {{-- ================================================================ --}}
-    {{-- MARCA --}}
+    {{-- MARCA Y SKU --}}
     {{-- ================================================================ --}}
 
-    <p
-        class="inline-flex rounded-full bg-amber-100 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-900">
-        {{ $product->brand->name ?? 'IFIX' }}
-    </p>
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+        <span class="font-extrabold uppercase tracking-[0.18em] text-[#bd7710]">
+            {{ $product->brand->name ?? 'IFIX' }}
+        </span>
+
+        @if($product->inventory->sku)
+            <span class="h-3 w-px bg-neutral-300" aria-hidden="true"></span>
+            <span class="break-all uppercase tracking-wide text-neutral-500">
+                SKU: {{ $product->inventory->sku }}
+            </span>
+        @endif
+    </div>
 
 
     {{-- ================================================================ --}}
@@ -590,64 +598,62 @@ if (!data.success) {
     {{-- ================================================================ --}}
 
     <h1
-        class="mt-3 break-words font-heading text-[1.4rem] font-extrabold leading-tight tracking-tight text-neutral-950 [hyphens:auto] sm:text-3xl lg:text-4xl" lang="es">
+        class="mt-2 break-words font-heading text-[1.4rem] font-extrabold leading-tight tracking-tight text-neutral-950 [hyphens:auto] sm:text-3xl lg:text-[2.35rem]" lang="es">
         {{ $product->name }}
     </h1>
 
 
     {{-- ================================================================ --}}
-    {{-- SKU --}}
+    {{-- PRECIO Y DISPONIBILIDAD --}}
     {{-- ================================================================ --}}
 
-    @if($product->inventory->sku)
+    <div class="mt-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
 
-    <div
-        class="mt-3 flex min-w-0 items-center gap-2 break-all text-xs text-neutral-500">
+        <div>
+            <div class="flex flex-wrap items-baseline gap-x-3">
+                <p class="font-heading text-3xl font-extrabold tracking-tight text-neutral-950 tabular-nums sm:text-4xl">
+                    {{ $product->price->formatted }}
+                </p>
 
-        <span class="font-medium">
-            SKU:
-        </span>
+                @if ($product->price->compareFormatted)
+                    <p class="flex items-baseline gap-x-2 text-sm tabular-nums text-neutral-500 sm:text-base">
+                        <span class="sr-only">Precio anterior:</span>
+                        <s>{{ $product->price->compareFormatted }}</s>
+                        <span class="font-extrabold text-red-700 dark:text-red-400">-{{ $product->price->discountPercent }}%</span>
+                    </p>
+                @endif
+            </div>
 
-        <span>
-            {{ $product->inventory->sku }}
-        </span>
+            <p class="mt-1 text-xs text-neutral-500">IVA incluido.</p>
+        </div>
 
-    </div>
-
-    @endif
-
-
-    {{-- ================================================================ --}}
-    {{-- SEPARADOR --}}
-    {{-- ================================================================ --}}
-
-    <div class="my-5 border-t border-neutral-100 sm:my-6"></div>
-
-
-    {{-- ================================================================ --}}
-    {{-- PRECIO --}}
-    {{-- ================================================================ --}}
-
-    <div>
-
-        <p
-            class="font-heading text-3xl font-extrabold tracking-tight text-neutral-950 tabular-nums sm:text-4xl">
-            {{ $product->price->formatted }}
-        </p>
-
-        @if ($product->price->compareFormatted)
-            <p
-                class="mt-1 flex flex-wrap items-baseline gap-x-2 text-sm tabular-nums text-neutral-500 sm:text-base">
-                <span class="sr-only">Precio anterior:</span>
-                <s>{{ $product->price->compareFormatted }}</s>
-                <span class="font-extrabold text-red-700 dark:text-red-400">-{{ $product->price->discountPercent }}%</span>
-            </p>
-        @endif
-
-        <p
-            class="mt-1.5 text-xs text-neutral-500">
-            Precio con IVA incluido.
-        </p>
+        {{-- Disponibilidad --}}
+        <div role="status" class="text-right">
+            @if($available && $stock > 0)
+                <p class="inline-flex items-center gap-2 text-sm font-bold text-emerald-700">
+                    <span class="relative flex h-2.5 w-2.5">
+                        <span class="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+                        <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+                    </span>
+                    Disponible
+                </p>
+                <p class="mt-0.5 text-xs text-neutral-500">
+                    {{ $stock }} {{ $stock === 1 ? 'pieza disponible' : 'piezas disponibles' }} para entrega.
+                </p>
+            @elseif($available)
+                <p class="inline-flex items-center gap-2 text-sm font-bold text-amber-800">
+                    <span class="h-2.5 w-2.5 rounded-full bg-amber-500"></span>
+                    Disponible bajo pedido
+                </p>
+                <p class="mt-0.5 text-xs text-neutral-500">El tiempo de entrega puede variar.</p>
+            @else
+                <p class="inline-flex items-center gap-2 text-sm font-bold text-red-700">
+                    <span class="h-2.5 w-2.5 rounded-full bg-red-500"></span>
+                    Agotado
+                </p>
+                <p class="mt-0.5 text-xs text-neutral-500">Actualmente no tenemos unidades disponibles.</p>
+            @endif
+        </div>
 
     </div>
 
@@ -657,152 +663,105 @@ if (!data.success) {
     {{-- ================================================================ --}}
 
     @if (count($product->facts))
-        <dl class="mt-5 grid grid-cols-2 gap-2 sm:mt-6">
+        <dl class="mt-5 flex flex-wrap gap-2">
             @foreach ($product->facts as $fact)
-                <div class="flex items-start gap-2.5 rounded-xl border border-neutral-200 p-3">
-                    <span class="material-symbols-outlined mt-0.5 text-xl text-[#bd7710]" aria-hidden="true">{{ $fact['icon'] }}</span>
-                    <div class="min-w-0">
-                        <dt class="text-[10px] font-extrabold uppercase tracking-[0.14em] text-neutral-500">{{ $fact['label'] }}</dt>
-                        <dd class="mt-0.5 break-words text-sm font-bold leading-snug text-neutral-900">{{ $fact['value'] }}</dd>
-                    </div>
+                <div class="inline-flex items-center gap-2 rounded-full bg-neutral-100 py-1.5 pl-2.5 pr-3.5">
+                    <span class="material-symbols-outlined text-lg text-[#bd7710]" aria-hidden="true">{{ $fact['icon'] }}</span>
+                    <dt class="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">{{ $fact['label'] }}</dt>
+                    <dd class="text-sm font-bold text-neutral-900">{{ $fact['value'] }}</dd>
                 </div>
             @endforeach
         </dl>
     @endif
 
 
-    {{-- ================================================================ --}}
-    {{-- DISPONIBILIDAD --}}
-    {{-- ================================================================ --}}
-
-    <div class="mt-5 rounded-xl bg-[#f5f5f3] p-4 sm:mt-6" role="status">
-
-        @if($available && $stock > 0)
-
-        <div class="flex items-center gap-3">
-
-            <span class="relative flex h-3 w-3">
-                <span class="absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                <span class="relative inline-flex h-3 w-3 rounded-full bg-emerald-500"></span>
-            </span>
-
-            <span
-                class="text-sm font-bold text-emerald-700">
-                Disponible
-            </span>
-
-        </div>
-
-        <p class="mt-1.5 text-xs text-neutral-600">
-
-            {{ $stock }}
-
-            {{ $stock === 1 ? 'pieza disponible' : 'piezas disponibles' }}
-
-            para entrega.
-
-        </p>
-
-        @elseif($available)
-
-        <div class="flex items-center gap-3">
-
-            <span
-                class="h-3 w-3 rounded-full bg-amber-500"></span>
-
-            <span
-                class="text-sm font-bold text-amber-800">
-                Disponible bajo pedido
-            </span>
-
-        </div>
-
-        <p class="mt-1.5 text-xs text-neutral-600">
-            El tiempo de entrega puede variar según disponibilidad del proveedor.
-        </p>
-
-        @else
-
-        <div class="flex items-center gap-3">
-
-            <span
-                class="h-3 w-3 rounded-full bg-red-500"></span>
-
-            <span
-                class="text-sm font-bold text-red-700">
-                Agotado
-            </span>
-
-        </div>
-
-        <p class="mt-1.5 text-xs text-neutral-600">
-            Actualmente no tenemos unidades disponibles.
-        </p>
-
-        @endif
-
-    </div>
+    <div class="my-6 border-t border-neutral-200"></div>
 
 
     {{-- ================================================================ --}}
-    {{-- SEPARADOR --}}
+    {{-- CANTIDAD Y AGREGAR (en la misma fila) --}}
     {{-- ================================================================ --}}
 
-    <div class="my-5 border-t border-neutral-100 sm:my-6"></div>
+    <label for="product-qty" class="mb-2 block text-xs font-bold uppercase tracking-wide text-neutral-500">
+        Cantidad
+    </label>
 
+    <div x-ref="actions" class="space-y-3">
 
-    {{-- ================================================================ --}}
-    {{-- CANTIDAD --}}
-    {{-- ================================================================ --}}
+        <p class="sr-only" aria-live="polite" x-text="added ? 'Producto agregado al carrito' : ''"></p>
 
-    <div>
+        <div class="flex gap-3">
 
-        <label
-            for="product-qty" class="mb-2.5 block text-sm font-bold text-neutral-800">
-            Cantidad
-        </label>
+            <div class="flex h-12 w-32 shrink-0 items-center overflow-hidden rounded-full border border-neutral-200">
 
+                <button
+                    type="button"
+                    @click="decrease()"
+                    :disabled="loading || qty <= quantityRules.floor(minQuantity, quantityIncrement)"
+                    class="flex h-full w-10 items-center justify-center text-xl font-semibold text-neutral-800 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Disminuir cantidad">
+                    −
+                </button>
 
-        <div
-            class="flex w-40 items-center overflow-hidden rounded-xl border border-neutral-200 bg-white">
+                <input
+                    id="product-qty"
+                    x-model.number="qty"
+                    @input="validateQuantity()"
+                    @change="validateQuantity()"
+                    type="number"
+                    min="{{ $minQuantity }}"
+                    step="{{ $quantityIncrement }}"
+                    :disabled="loading || {{ $canPurchase ? 'false' : 'true' }}"
+                    inputmode="numeric"
+                    class="w-full min-w-0 border-0 bg-transparent text-center text-base font-semibold text-neutral-900 [appearance:textfield] focus:ring-0 sm:text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                    aria-label="Cantidad">
 
+                <button
+                    type="button"
+                    @click="increase()"
+                    :disabled="loading || qty >= maxStock"
+                    class="flex h-full w-10 items-center justify-center text-xl font-semibold text-neutral-800 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Aumentar cantidad">
+                    +
+                </button>
+
+            </div>
+
+            {{-- Agregar al carrito --}}
             <button
                 type="button"
-                @click="decrease()"
-                :disabled="loading || qty <= quantityRules.floor(minQuantity, quantityIncrement)"
-                class="flex h-11 w-11 items-center justify-center text-xl font-semibold text-neutral-800 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
-                aria-label="Disminuir cantidad">
-                −
-            </button>
+                @click="addToCart()"
+                :disabled="loading || {{ $canPurchase ? 'false' : 'true' }}"
+                class="flex h-12 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-[#f5a623] px-5 text-sm font-extrabold text-neutral-950 transition hover:bg-amber-400 active:scale-[.99] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500">
+                <template x-if="loading">
+                    <svg class="h-5 w-5 animate-spin" viewBox="0 0 24 24" fill="none">
+                        <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="3" class="opacity-30" />
+                        <path d="M21 12a9 9 0 0 1-9 9" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+                    </svg>
+                </template>
 
+                <template x-if="!loading && !added">
+                    <span class="material-symbols-outlined">shopping_cart</span>
+                </template>
 
-            <input
-                id="product-qty"
-                x-model.number="qty"
-                @input="validateQuantity()"
-                @change="validateQuantity()"
-                type="number"
-                min="{{ $minQuantity }}"
-                step="{{ $quantityIncrement }}"
-                :disabled="
-        loading ||
-        {{ $canPurchase ? 'false' : 'true' }}
-    "
-                inputmode="numeric"
-                class="w-full min-w-0 border-0 bg-transparent text-center text-base font-semibold text-neutral-900 [appearance:textfield] focus:ring-0 sm:text-sm [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                aria-label="Cantidad">
+                <template x-if="!loading && added">
+                    <span class="material-symbols-outlined">check_circle</span>
+                </template>
 
-
-            <button
-                type="button"
-                @click="increase()"
-                :disabled="loading || qty >= maxStock"
-                class="flex h-11 w-11 items-center justify-center text-xl font-semibold text-neutral-800 transition hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40"
-                aria-label="Aumentar cantidad">
-                +
+                <span class="truncate" x-text="loading ? 'Agregando...' : added ? 'Agregado al carrito' : 'Agregar al carrito'"></span>
             </button>
 
         </div>
+
+        {{-- Comprar ahora --}}
+        <button
+            type="button"
+            @click="buyNow()"
+            :disabled="loading || {{ $canPurchase ? 'false' : 'true' }}"
+            class="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-neutral-950 px-6 text-sm font-bold text-white transition hover:bg-neutral-800 active:scale-[.99] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-400 dark:bg-white dark:text-neutral-950 dark:hover:bg-neutral-200">
+            <span class="material-symbols-outlined" aria-hidden="true">bolt</span>
+            Comprar ahora
+        </button>
 
     </div>
 
@@ -812,108 +771,11 @@ if (!data.success) {
     {{-- ================================================================ --}}
 
     <template x-if="error">
-
-        <div
-            role="alert" class="mt-5 flex items-start gap-3 rounded-2xl border border-error/20 bg-error-container px-4 py-4 text-sm text-on-error-container">
-
-            <span class="material-symbols-outlined">
-                error
-            </span>
-
+        <div role="alert" class="mt-4 flex items-start gap-3 rounded-2xl border border-error/20 bg-error-container px-4 py-3 text-sm text-on-error-container">
+            <span class="material-symbols-outlined">error</span>
             <p x-text="error"></p>
-
         </div>
-
     </template>
-
-
-    {{-- ================================================================ --}}
-    {{-- BOTONES --}}
-    {{-- ================================================================ --}}
-
-    <div x-ref="actions" class="mt-6 space-y-3">
-
-        <p class="sr-only" aria-live="polite" x-text="added ? 'Producto agregado al carrito' : ''"></p>
-
-
-        {{-- AGREGAR AL CARRITO --}}
-        {{-- Agregar al carrito --}}
-        <button
-            type="button"
-            @click="addToCart()"
-            :disabled="
-        loading ||
-        {{ $canPurchase ? 'false' : 'true' }}
-    "
-            class="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#f5a623] px-6 py-3.5 text-sm font-extrabold text-neutral-950 shadow-sm transition hover:bg-amber-400 active:scale-[.99] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500 disabled:shadow-none">
-            <template x-if="loading">
-                <svg
-                    class="h-5 w-5 animate-spin"
-                    viewBox="0 0 24 24"
-                    fill="none">
-                    <circle
-                        cx="12"
-                        cy="12"
-                        r="9"
-                        stroke="currentColor"
-                        stroke-width="3"
-                        class="opacity-30" />
-
-                    <path
-                        d="M21 12a9 9 0 0 1-9 9"
-                        stroke="currentColor"
-                        stroke-width="3"
-                        stroke-linecap="round" />
-                </svg>
-            </template>
-
-            <template x-if="!loading && !added">
-                <span class="material-symbols-outlined">
-                    shopping_cart
-                </span>
-            </template>
-
-            <template x-if="!loading && added">
-                <span class="material-symbols-outlined">
-                    check_circle
-                </span>
-            </template>
-
-            <span
-                x-text="
-            loading
-                ? 'Agregando...'
-                : added
-                    ? 'Agregado al carrito'
-                    : 'Agregar al carrito'
-        "></span>
-        </button>
-
-
-        {{-- Comprar ahora --}}
-        <button
-            type="button"
-            @click="buyNow()"
-            :disabled="
-        loading ||
-        {{ $canPurchase ? 'false' : 'true' }}
-    "
-            class="flex min-h-12 w-full items-center justify-center gap-2 rounded-full border border-neutral-300 px-6 py-3 text-sm font-bold text-neutral-900 transition active:bg-neutral-100 [@media(hover:hover)]:hover:border-neutral-950 [@media(hover:hover)]:hover:bg-neutral-950 [@media(hover:hover)]:hover:text-white disabled:cursor-not-allowed disabled:border-neutral-200 disabled:text-neutral-400">
-            <span class="material-symbols-outlined">
-                bolt
-            </span>
-
-            Comprar ahora
-        </button>
-
-
-
-
-
-
-
-
-    </div>
 
 
     {{-- ================================================================ --}}
@@ -924,51 +786,22 @@ if (!data.success) {
 
 
     {{-- ================================================================ --}}
-    {{-- BENEFICIOS --}}
+    {{-- BENEFICIOS (compactos, en una fila) --}}
     {{-- ================================================================ --}}
 
-    <div
-        class="mt-6 rounded-2xl bg-neutral-950 p-5 text-white sm:p-6">
-
-        <h3
-            class="mb-4 font-heading text-sm font-extrabold text-white">
-            ¿Por qué comprar con nosotros?
-        </h3>
-
-
-        <div class="space-y-4">
-
-            @foreach([
-                ['title' => 'Pago 100% seguro', 'text' => 'Todas las transacciones están protegidas.'],
-                ['title' => 'Envíos a todo México', 'text' => 'Entregas mediante paqueterías confiables.'],
-                ['title' => 'Atención personalizada', 'text' => 'Nuestro equipo puede ayudarte antes y después de tu compra.'],
-            ] as $reason)
-
-            <div class="flex items-start gap-3">
-
-                <span class="material-symbols-outlined text-lg text-[#f5a623]" aria-hidden="true">
-                    check_circle
-                </span>
-
-                <div>
-
-                    <p class="text-sm font-bold text-white">
-                        {{ $reason['title'] }}
-                    </p>
-
-                    <p class="mt-0.5 text-xs leading-5 text-neutral-300">
-                        {{ $reason['text'] }}
-                    </p>
-
-                </div>
-
-            </div>
-
-            @endforeach
-
-        </div>
-
-    </div>
+    <ul class="mt-6 grid grid-cols-3 gap-2 border-t border-neutral-200 pt-5 text-center">
+        @foreach([
+            ['icon' => 'lock', 'title' => 'Pago seguro', 'text' => 'Transacciones protegidas'],
+            ['icon' => 'local_shipping', 'title' => 'Todo México', 'text' => 'Paqueterías confiables'],
+            ['icon' => 'support_agent', 'title' => 'Te ayudamos', 'text' => 'Antes y después de comprar'],
+        ] as $reason)
+            <li class="flex flex-col items-center gap-1">
+                <span class="material-symbols-outlined text-[22px] text-[#bd7710]" aria-hidden="true">{{ $reason['icon'] }}</span>
+                <p class="text-xs font-bold text-neutral-900">{{ $reason['title'] }}</p>
+                <p class="hidden text-[11px] leading-4 text-neutral-500 sm:block">{{ $reason['text'] }}</p>
+            </li>
+        @endforeach
+    </ul>
 
 
     {{-- ================================================================ --}}

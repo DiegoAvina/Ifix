@@ -87,16 +87,20 @@
     @keydown.arrow-right.window="if (lightbox) next()"
     @keydown.arrow-left.window="if (lightbox) prev()"
 
-    class="min-w-0 space-y-3 sm:space-y-4"
+    class="min-w-0 space-y-3 sm:space-y-4 lg:sticky lg:top-28"
 >
 
     {{-- Imagen principal --}}
-    <div class="group relative overflow-hidden rounded-2xl border border-neutral-200 bg-white p-2 shadow-sm sm:p-3">
+    {{-- La foto llena todo el recuadro, sin marco ni relleno. --}}
+    <div class="group relative overflow-hidden rounded-3xl">
 
-        {{-- Badges --}}
-        @if (count($product->badges))
+        {{-- Badges ("Disponible" ya se ve junto al precio) --}}
+        @php
+            $imageBadges = collect($product->badges)->reject(fn ($badge) => $badge->label === 'Disponible');
+        @endphp
+        @if ($imageBadges->isNotEmpty())
             <div class="pointer-events-none absolute left-4 right-4 top-4 z-30 flex flex-wrap gap-1.5 sm:left-5 sm:right-5 sm:top-5 sm:gap-2">
-                @foreach ($product->badges as $badge)
+                @foreach ($imageBadges as $badge)
                     @php
                         $classes = match ($badge->type) {
                             'danger' => 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-200',
@@ -115,7 +119,7 @@
         @endif
 
         <div
-            class="relative aspect-square cursor-zoom-in touch-pan-y overflow-hidden rounded-xl bg-[#f5f5f3]"
+            class="relative aspect-square cursor-zoom-in touch-pan-y overflow-hidden bg-neutral-100"
             @mouseenter="if (canHover) zoom = true"
             @mouseleave="zoom = false"
             @mousemove="if (canHover) move($event)"
@@ -130,7 +134,7 @@
                 fetchpriority="high"
                 :src="current.url"
                 :alt="current.alt"
-                class="h-full w-full select-none object-contain p-4 transition duration-300 ease-out sm:p-10"
+                class="h-full w-full select-none object-cover object-center transition duration-300 ease-out"
                 :style="zoom
                     ? `transform:scale(2); transform-origin:${x}% ${y}%`
                     : 'transform:scale(1)'"
@@ -166,7 +170,7 @@
                     type="button"
                     @click.stop="prev()"
                     aria-label="Imagen anterior"
-                    class="absolute left-5 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-neutral-800 opacity-0 shadow-md transition focus-visible:opacity-100 group-hover:opacity-100 sm:flex"
+                    class="absolute left-4 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-neutral-800 opacity-0 shadow-md transition focus-visible:opacity-100 group-hover:opacity-100 sm:flex"
                 >
                     <span class="material-symbols-outlined">chevron_left</span>
                 </button>
@@ -175,7 +179,7 @@
                     type="button"
                     @click.stop="next()"
                     aria-label="Imagen siguiente"
-                    class="absolute right-5 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-neutral-800 opacity-0 shadow-md transition focus-visible:opacity-100 group-hover:opacity-100 sm:flex"
+                    class="absolute right-4 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-neutral-800 opacity-0 shadow-md transition focus-visible:opacity-100 group-hover:opacity-100 sm:flex"
                 >
                     <span class="material-symbols-outlined">chevron_right</span>
                 </button>
@@ -194,10 +198,10 @@
                 @click="index = i"
                 :aria-label="`Ver imagen ${i + 1}`"
                 :aria-current="index === i"
-                class="w-[4.5rem] shrink-0 snap-start overflow-hidden rounded-xl border bg-white transition sm:w-auto"
+                class="w-[4.5rem] shrink-0 snap-start overflow-hidden rounded-xl bg-neutral-100 transition sm:w-auto"
                 :class="index === i
-                    ? 'ring-2 ring-[#f5a623] border-[#f5a623] shadow-md'
-                    : 'border-neutral-200 hover:border-neutral-400 hover:shadow-sm'"
+                    ? 'ring-2 ring-[#f5a623] ring-offset-2 ring-offset-transparent'
+                    : 'opacity-60 hover:opacity-100'"
             >
                 <img
                     :src="image.url"
