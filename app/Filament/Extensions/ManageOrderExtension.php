@@ -458,7 +458,8 @@ class ManageOrderExtension extends ViewPageExtension
         $origin = EnviaSetting::current()->sender_postcode ?: ShippingSetting::current()->origin_postcode;
 
         $lines = [
-            'Productos: '.$kg($weights['kg']).($weights['missing'] ? ' (incluye peso por omisión)' : ''),
+            'Productos: '.$kg($weights['kg']).($weights['missing'] || $weights['invalid'] ? ' (incluye peso por omisión)' : '')
+                .($weights['estimated'] ? ' (incluye pesos estimados)' : ''),
             $box ? 'Caja vacía: '.$kg($box->weight_kg) : 'Caja: elige una',
             $box ? '<strong>Total: '.$kg($weights['kg'] + $box->weight_kg).'</strong>' : null,
             $box ? 'Medidas: '.(float) $box->length_cm.' × '.(float) $box->width_cm.' × '.(float) $box->height_cm.' cm' : null,

@@ -71,6 +71,9 @@ class AppServiceProvider extends ServiceProvider
             // Botón "Aplicar envío gratis" en el detalle del pedido.
             ->extensions([
                 \Lunar\Admin\Filament\Resources\OrderResource\Pages\ManageOrder::class => \App\Filament\Extensions\ManageOrderExtension::class,
+                // Pestaña "Envío": no guardar peso con una unidad que no es de masa.
+                \Lunar\Admin\Filament\Resources\ProductResource\Pages\ManageProductShipping::class => \App\Filament\Extensions\ProductWeightUnitExtension::class,
+                \Lunar\Admin\Filament\Resources\ProductVariantResource\Pages\ManageVariantShipping::class => \App\Filament\Extensions\ProductWeightUnitExtension::class,
             ])
             ->register();
     }

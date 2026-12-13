@@ -51,7 +51,7 @@ class EnviaRateService
 
         $products = $this->weights->forOrder($order);
         $warnings = array_values(array_filter([
-            $this->weights->warning($products),
+            ...$this->weights->warnings($products),
             $weightKg + 0.0005 < $products['kg'] + $box->weight_kg
                 ? sprintf('El peso cotizado (%s kg) es menor que productos + caja (%s kg).', $this->kg($weightKg), $this->kg($products['kg'] + $box->weight_kg))
                 : null,

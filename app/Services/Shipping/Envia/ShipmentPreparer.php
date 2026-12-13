@@ -131,8 +131,15 @@ class ShipmentPreparer
         $weight = $this->weights->forOrder($order);
         if ($weight['missing'] !== []) {
             $reasons[] = 'Productos sin peso capturado: '
-                .collect($weight['missing'])->map(fn ($item) => $item['name'].($item['quantity'] > 1 ? " (×{$item['quantity']})" : ''))->implode(', ')
+                .OrderPackageWeight::names($weight['missing'])
                 .'. No se usa el peso por omisión para preparar automáticamente; captura el peso en Lunar (Producto → Envío).';
+        }
+
+        // Unidad vacía, desconocida o de longitud: el número no es un peso.
+        if ($weight['invalid'] !== []) {
+            $reasons[] = 'Unidad de peso inválida: '
+                .OrderPackageWeight::invalidList($weight['invalid'])
+                .'. Solo se aceptan kg, g y lbs; corrige la unidad en Lunar (Producto → Envío).';
         }
 
         // ── Caja ──
@@ -144,6 +151,8 @@ class ShipmentPreparer
         $decision = [
             'products_kg' => $weight['kg'],
             'missing_weights' => $weight['missing'],
+            'invalid_weights' => $weight['invalid'],
+            'estimated_weights' => $weight['estimated'],
             'boxes' => $boxChoice['considered'],
         ];
 
@@ -188,7 +197,8 @@ class ShipmentPreparer
             return $this->finish($preparation, EnviaPreparation::NEEDS_REVIEW, [$choice['reason']], $decision, $attributes);
         }
 
-        // Inconsistencias que piden ojos humanos aunque haya opción.
+        // Inconsistencias que piden ojos humanos aunque haya opción. Un peso
+        // estimado (no verificado) siempre cae aquí: nunca queda "lista".
         $warnings = array_values(array_filter($quote->warnings ?? [], fn ($w) => ! str_starts_with($w, 'Sin peso capturado')));
 
         return $this->finish(

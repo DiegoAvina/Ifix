@@ -49,6 +49,23 @@
             @if ($preparation->envia_quote_id)<span><span style="opacity:.6">Cotización</span> #{{ $preparation->envia_quote_id }}</span>@endif
         </div>
 
+        @if (($decision['missing_weights'] ?? []) || ($decision['invalid_weights'] ?? []) || ($decision['estimated_weights'] ?? []))
+            <div>
+                <div style="font-weight:600;margin-bottom:.25rem">Pesos de los productos</div>
+                <ul style="margin:0;padding-left:1.25rem;list-style:disc">
+                    @foreach ($decision['missing_weights'] ?? [] as $item)
+                        <li>{{ $item['name'] }} — sin peso capturado</li>
+                    @endforeach
+                    @foreach ($decision['invalid_weights'] ?? [] as $item)
+                        <li style="color:#b91c1c">{{ $item['name'] }}@if ($item['sku'] ?? null) ({{ $item['sku'] }})@endif — {{ $item['reason'] }}</li>
+                    @endforeach
+                    @foreach ($decision['estimated_weights'] ?? [] as $item)
+                        <li style="color:#b45309">{{ $item['name'] }}@if ($item['sku'] ?? null) ({{ $item['sku'] }})@endif — peso {{ \App\Services\Shipping\ProductWeightCatalog::label($item['status']) }}, no verificado</li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+
         @if ($decision['boxes'] ?? [])
             <div>
                 <div style="font-weight:600;margin-bottom:.25rem">Cajas evaluadas</div>

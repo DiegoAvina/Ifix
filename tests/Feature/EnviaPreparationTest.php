@@ -15,6 +15,8 @@ use App\Models\User;
 use App\Services\Payment\MercadoPagoService;
 use App\Services\Payment\PaymentWebhookService;
 use App\Services\Shipping\Envia\ShipmentPreparer;
+use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoProductsSeeder;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
@@ -23,6 +25,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
+use Livewire\Livewire;
 use Lunar\Admin\Filament\Resources\OrderResource\Pages\ManageOrder;
 use Lunar\Admin\Models\Staff;
 use Lunar\Models\Country;
@@ -30,8 +33,8 @@ use Lunar\Models\Order;
 use Lunar\Models\OrderAddress;
 use Lunar\Models\OrderLine;
 use Lunar\Models\ProductVariant;
-use Livewire\Livewire;
 use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -62,8 +65,8 @@ class EnviaPreparationTest extends TestCase
             'envia.auto_prepare' => false,
         ]);
 
-        $this->seed(\Database\Seeders\DatabaseSeeder::class);
-        $this->seed(\Database\Seeders\DemoProductsSeeder::class);
+        $this->seed(DatabaseSeeder::class);
+        $this->seed(DemoProductsSeeder::class);
 
         $this->variant = ProductVariant::query()->firstOrFail();
         $this->variant->update(['weight_value' => 400, 'weight_unit' => 'g', 'stock' => 10, 'backorder' => 0, 'purchasable' => 'in_stock']);
@@ -612,5 +615,96 @@ class EnviaPreparationTest extends TestCase
         $this->assertFalse($settings->exclude_branch_delivery);
         $this->assertSame(250.0, $settings->max_label_price);
         $this->assertSame(['ups', 'paquetexpress:ground_do'], $settings->excluded_services);
+    }
+
+    // ── Unidades de peso ────────────────────────────────────────────────
+
+    /**
+     * @return array<string, array{0: ?string, 1: string}>
+     */
+    public static function invalidUnits(): array
+    {
+        return [
+            'longitud (mm, el valor por omisión de Lunar)' => ['mm', "unidad 'mm' es de longitud, no de masa"],
+            'unidad vacía' => ['', 'unidad de peso vacía'],
+            'unidad nula' => [null, 'unidad de peso vacía'],
+            'unidad desconocida' => ['xyz', "unidad de peso 'xyz' desconocida"],
+        ];
+    }
+
+    #[DataProvider('invalidUnits')]
+    public function test_invalid_weight_unit_goes_to_review_without_calling_envia(?string $unit, string $reason): void
+    {
+        $this->fakeEnvia();
+        $this->box();
+        // 550 con unidad inválida: nunca debe leerse como 550 kg.
+        $this->variant->update(['weight_value' => 550, 'weight_unit' => $unit]);
+
+        $preparation = $this->prepare($this->order());
+
+        $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status);
+        $this->assertStringContainsString('Unidad de peso inválida: Cera líquida (×2)', $preparation->review_reasons[0]);
+        $this->assertStringContainsString($reason, $preparation->review_reasons[0]);
+        $this->assertSame($reason, $preparation->decision['invalid_weights'][0]['reason']);
+        // No sumó 1100 kg: usó el peso por pieza (1 kg) solo como referencia.
+        $this->assertEquals(2.0, $preparation->decision['products_kg']);
+        $this->assertNull($preparation->envia_quote_id);
+        Http::assertNothingSent();
+    }
+
+    public function test_valid_kilograms_follow_the_normal_flow(): void
+    {
+        $this->fakeEnvia();
+        $this->box();
+        $this->variant->update(['weight_value' => 0.4, 'weight_unit' => 'kg']);
+
+        $preparation = $this->prepare($this->order());
+
+        $this->assertSame(EnviaPreparation::READY, $preparation->status);
+        $this->assertSame(1.0, $preparation->weight_kg); // 2 × 0.4 kg + 0.2 kg de caja
+        $this->assertSame([], $preparation->decision['invalid_weights']);
+    }
+
+    public function test_estimated_weight_quotes_but_never_leaves_the_order_ready(): void
+    {
+        $this->fakeEnvia();
+        $this->box();
+        config(['product_weights' => [$this->variant->sku => ['grams' => 400, 'status' => 'estimado']]]);
+
+        $preparation = $this->prepare($this->order());
+
+        $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status);
+        $this->assertStringStartsWith('Peso estimado, no verificado: Cera líquida (×2) [estimado]', $preparation->review_reasons[0]);
+        $this->assertSame('estimado', $preparation->decision['estimated_weights'][0]['status']);
+        // Sí cotiza (información para el personal), pero no queda lista.
+        $this->assertNotNull($preparation->envia_quote_id);
+        $this->assertNotSame(EnviaPreparation::READY, $preparation->fresh()->status);
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/ship/generate'));
+    }
+
+    public function test_weight_pending_verification_is_also_sent_to_review(): void
+    {
+        $this->fakeEnvia();
+        $this->box();
+        config(['product_weights' => [$this->variant->sku => ['grams' => 400, 'status' => 'por_verificar']]]);
+
+        $preparation = $this->prepare($this->order());
+
+        $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status);
+        $this->assertStringContainsString('[por verificar]', $preparation->review_reasons[0]);
+    }
+
+    public function test_verified_or_recaptured_weights_are_treated_as_real(): void
+    {
+        $this->fakeEnvia();
+        $this->box();
+
+        // Verificado en el catálogo.
+        config(['product_weights' => [$this->variant->sku => ['grams' => 400, 'status' => 'verificado']]]);
+        $this->assertSame(EnviaPreparation::READY, $this->prepare($this->order())->status);
+
+        // Estimado en el catálogo, pero el personal capturó otro peso en el panel.
+        config(['product_weights' => [$this->variant->sku => ['grams' => 380, 'status' => 'estimado']]]);
+        $this->assertSame(EnviaPreparation::READY, $this->prepare($this->order())->status);
     }
 }

@@ -238,7 +238,7 @@ El flujo de pagos no se modificó: el observer escucha el cambio de estado del p
 | Error, se reintentará | Envia falló (token, conexión); la cola reintenta. |
 | No aplica | No pagado, cancelado, sin productos físicos o ya tiene guía. |
 
-**Va a revisión** cuando: algún producto no tiene peso capturado (el peso por omisión **no** se toma como real), ninguna caja activa soporta el peso o no tiene "peso máximo" capturado, el C.P. no existe, no hay token o paqueterías, ninguna opción cumple los criterios, o la cotización trae advertencias.
+**Va a revisión** cuando: algún producto no tiene peso capturado (el peso por omisión **no** se toma como real), su unidad de peso es inválida (vacía, desconocida o de longitud), su peso es una estimación no verificada (ver *Pesos de producto*), ninguna caja activa soporta el peso o no tiene "peso máximo" capturado, el C.P. no existe, no hay token o paqueterías, ninguna opción cumple los criterios, o la cotización trae advertencias.
 
 ### Caja
 
@@ -272,9 +272,30 @@ php artisan envia:preparar 12            # prepara (o repite) el pedido 12 ahora
 php artisan envia:preparar --pendientes  # encola pagados de 14 días sin preparar (programado cada 15 min)
 ```
 
+### Pesos de producto
+
+**Unidades.** Solo se aceptan las unidades de masa que Lunar permite capturar (`config/lunar/shipping.php`): **kg, g y lbs** (mayúsculas y espacios no importan). Lunar crea la columna `weight_unit` con **`mm` por omisión** (su macro `dimensions()` pone `mm` a todas las unidades), así que al capturar un peso en *Producto → Envío* hay que **elegir g o kg a mano**. Una unidad vacía, desconocida o de longitud (`mm`, `cm`, `m`, `in`…) **nunca** se interpreta como kg:
+
+| Dónde | Qué pasa con una unidad inválida |
+|---|---|
+| Checkout (`CartWeightCalculator::forCart`) | Se usa el peso por pieza de Ajustes de envío (1 kg), igual que un producto sin peso. Tarifas sin cambios. Queda un aviso `shipping.weight.invalid_unit` en el log (variante, SKU y unidad). |
+| Preparación Envia | El pedido va a **revisión** con el motivo (p. ej. *"IFX-GLOSS-500: unidad 'mm' es de longitud, no de masa"*), **sin cotizar**. |
+| Cotización manual | Se advierte en la tabla y en el resumen del paquete. |
+| Panel, pestaña *Envío* (producto o variante) | No deja guardar un peso mayor a 0 con una unidad que no es de masa: pide elegir kg, g o lbs (`ProductWeightUnitExtension`). Sin peso se guarda igual; la unidad guardada nunca se cambia sin que el personal la elija. |
+
+**Variantes nuevas en gramos.** La migración `2026_12_15_000000_change_default_weight_unit_on_product_variants` cambia **solo el valor por omisión** de `weight_unit` de `mm` a `g` (`alter table lunar_product_variants modify weight_unit varchar(255) null default 'g'`). No modifica registros existentes ni las unidades de largo, ancho, alto o volumen; el `down()` regresa el valor por omisión a `mm`. Las variantes ya creadas conservan su unidad (las que tengan `mm` siguen así hasta que el personal elija una unidad de masa). Al duplicar una variante (opciones de producto), Lunar copia la unidad de la original.
+
+**Pesos estimados.** `config/product_weights.php` lista el peso de cada SKU (gramos, producto + envase) con su estado: `verificado` (pesado), `estimado` (sacado del contenido del título) o `por_verificar` (estimación con poca confianza). Mientras una variante tenga **exactamente** un peso no verificado de esa lista, la preparación cotiza pero deja el pedido en **revisión** ("Peso estimado, no verificado"): una estimación nunca deja un pedido listo ni habilita la generación automática de guías. Al pesar un producto, cambia su valor y pon `verificado`; si el personal captura otro peso en el panel, deja de coincidir y se toma como dato capturado.
+
+```
+php artisan productos:pesos --simular    # muestra peso actual → nuevo por SKU, sin tocar nada
+php artisan productos:pesos              # aplica (solo weight_value y weight_unit; pide confirmación)
+php artisan productos:pesos --sku=IFX-AXID-1L --simular
+```
+
 ## Pruebas
 
-`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, cola, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
+`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
 
 ## Puntos de la documentación por confirmar en sandbox
 
