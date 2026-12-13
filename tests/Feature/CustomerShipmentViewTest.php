@@ -265,7 +265,93 @@ class CustomerShipmentViewTest extends TestCase
 
         $this->actingAs($user)->get('/mis-pedidos')->assertOk();
         $this->actingAs($user)->get(route('checkout.confirmation', $order->id))->assertOk();
+        $this->actingAs($user)->getJson(route('orders.shipment', $order->id))->assertOk();
 
         Http::assertNothingSent();
+    }
+
+    // ── Actualización en vivo (escena 3D) ───────────────────────────────
+
+    public function test_the_order_list_shows_a_progress_bar_without_the_3d_scene(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, 'dispatched');
+        $this->shipment($order, ['tracking_status' => 'Shipped']);
+
+        $this->actingAs($user)->get('/mis-pedidos')
+            ->assertOk()
+            ->assertSee('data-shipment-state="in_transit"', false)
+            ->assertSee(e(route('orders.shipment', [$order->id, 'vista' => 'lista'])), false)
+            ->assertSee('aria-label="Avance del envío"', false)
+            ->assertSee('width: 25%', false)
+            ->assertDontSee('data-shipment-scene', false);
+    }
+
+    public function test_the_order_detail_carries_the_3d_scene(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, 'dispatched');
+        $this->shipment($order, ['tracking_status' => 'Shipped']);
+
+        $this->actingAs($user)->get(route('checkout.confirmation', $order->id))
+            ->assertOk()
+            ->assertSee('data-shipment-state="in_transit"', false)
+            ->assertSee('data-shipment-order="'.$order->id.'"', false)
+            ->assertSee('data-shipment-url="'.route('orders.shipment', $order->id).'"', false)
+            ->assertSee('data-shipment-scene', false);
+    }
+
+    public function test_the_list_variant_of_the_update_renders_the_progress_bar(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, 'dispatched');
+        $this->shipment($order, ['tracking_status' => 'Shipped']);
+
+        $steps = $this->actingAs($user)->getJson(route('orders.shipment', [$order->id, 'vista' => 'lista']))
+            ->assertOk()
+            ->json('steps');
+
+        $this->assertStringContainsString('local_shipping', $steps);
+        $this->assertStringContainsString('En camino', $steps);
+    }
+
+    public function test_the_owner_gets_the_current_shipment_state_rendered(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, 'dispatched');
+        $shipment = $this->shipment($order, ['tracking_status' => 'Shipped']);
+        $this->event($shipment, 'Shipped', '2026-12-13 20:00:00', 'Zapopan, MX');
+
+        $response = $this->actingAs($user)->getJson(route('orders.shipment', $order->id))
+            ->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('state', 'in_transit')
+            ->assertJsonPath('headline', 'En camino');
+
+        $this->assertStringContainsString('7000000001', $response->json('head'));
+        $this->assertStringContainsString('Zapopan, MX', $response->json('steps'));
+        // Nada interno: ni costos, ni caja, ni sucursal, ni bitácora.
+        foreach (['24.36', 'Caja secreta', 'SUCURSAL INTERNA', 'Bitácora interna'] as $secret) {
+            $this->assertStringNotContainsString($secret, $response->getContent());
+        }
+    }
+
+    public function test_other_customers_and_guests_cannot_poll_a_shipment(): void
+    {
+        $owner = User::factory()->create();
+        $order = $this->order($owner, 'dispatched');
+        $this->shipment($order, ['tracking_status' => 'Shipped']);
+
+        $this->actingAs(User::factory()->create())->getJson(route('orders.shipment', $order->id))->assertNotFound();
+        $this->app['auth']->forgetGuards();
+        $this->getJson(route('orders.shipment', $order->id))->assertUnauthorized();
+    }
+
+    public function test_an_order_without_a_shipping_block_answers_not_found(): void
+    {
+        $user = User::factory()->create();
+        $order = $this->order($user, 'awaiting-payment');
+
+        $this->actingAs($user)->getJson(route('orders.shipment', $order->id))->assertNotFound();
     }
 }

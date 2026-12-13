@@ -20,6 +20,7 @@
     },
     "dependencies": {
         "alpinejs": "^3.15.12",
-        "swiper": "^12.2.0"
+        "swiper": "^12.2.0",
+        "three": "^0.181.2"
     }
 }

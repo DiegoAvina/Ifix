@@ -83,7 +83,7 @@
 
         @if ($shipment ?? null)
             <div class="order-confirmation-card mt-10 rounded-2xl border border-outline-variant/30 bg-white p-6 text-on-surface">
-                @include('checkout.partials.shipment', ['shipment' => $shipment])
+                @include('checkout.partials.shipment', ['shipment' => $shipment, 'orderId' => $order->id, 'scene' => true])
             </div>
         @endif
 

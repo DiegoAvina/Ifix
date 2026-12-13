@@ -92,7 +92,7 @@
 
                         @if ($shipments[$order->id] ?? null)
                             <div class="border-t border-neutral-200 p-5 dark:border-white/10 sm:p-6">
-                                @include('checkout.partials.shipment', ['shipment' => $shipments[$order->id]])
+                                @include('checkout.partials.shipment', ['shipment' => $shipments[$order->id], 'orderId' => $order->id])
                             </div>
                         @endif
 

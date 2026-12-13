@@ -235,6 +235,11 @@ Route::middleware('auth')->group(function () {
     Route::get('/mis-pedidos', [OrderController::class, 'index'])
         ->name('orders.index');
 
+    // Estado del envío para refrescar el bloque "Envío" y su escena 3D.
+    Route::get('/mis-pedidos/{order}/envio', [OrderController::class, 'shipment'])
+        ->middleware('throttle:30,1')
+        ->name('orders.shipment');
+
 });
 
 

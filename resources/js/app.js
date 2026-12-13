@@ -1,5 +1,6 @@
 import Alpine from 'alpinejs';
 import polishReveal from './polish-reveal';
+import initShipmentTrackers from './shipment-tracker';
 
 window.Alpine = Alpine;
 
@@ -1092,3 +1093,9 @@ document.addEventListener('click', (event) => {
 Alpine.data('polishReveal', polishReveal);
 
 Alpine.start();
+
+// ============================================================
+// ENVÍO: escena 3D y actualización del estado
+// ============================================================
+
+initShipmentTrackers();
