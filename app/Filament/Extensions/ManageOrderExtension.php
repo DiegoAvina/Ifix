@@ -16,6 +16,7 @@ use App\Services\Shipping\Envia\EnviaLabelService;
 use App\Services\Shipping\Envia\EnviaRateService;
 use App\Services\Shipping\Envia\OrderPackageWeight;
 use App\Services\Shipping\Envia\ShipmentPreparer;
+use App\Services\Shipping\Envia\TrackingStatus;
 use Filament\Actions\Action;
 use Filament\Actions\StaticAction;
 use Filament\Facades\Filament;
@@ -399,7 +400,7 @@ class ManageOrderExtension extends ViewPageExtension
                 ->modalHeading('Guías de envío del pedido')
                 ->modalWidth('5xl')
                 ->modalContent(fn (Order $record) => view('filament.envia.shipments', [
-                    'shipments' => EnviaShipment::query()->where('order_id', $record->id)->with('staff')->latest('id')->get(),
+                    'shipments' => EnviaShipment::query()->where('order_id', $record->id)->with(['staff', 'trackingEvents'])->latest('id')->get(),
                 ]))
                 ->modalSubmitAction(false)
                 ->modalCancelActionLabel('Cerrar'),
@@ -539,6 +540,17 @@ class ManageOrderExtension extends ViewPageExtension
                     ->state(fn (Order $record) => $shipment($record)?->tracking_number)
                     ->placeholder('—')
                     ->copyable(),
+                Infolists\Components\TextEntry::make('envia_tracking_status')
+                    ->label('Rastreo')
+                    ->badge()
+                    ->visible(fn (Order $record) => (bool) $shipment($record)?->isGenerated())
+                    ->state(fn (Order $record) => TrackingStatus::label($shipment($record)?->tracking_status))
+                    ->color(fn (Order $record) => TrackingStatus::color($shipment($record)?->tracking_status)),
+                Infolists\Components\TextEntry::make('envia_tracking_review')
+                    ->hiddenLabel()
+                    ->state(fn (Order $record) => $shipment($record)?->tracking_review)
+                    ->visible(fn (Order $record) => filled($shipment($record)?->tracking_review))
+                    ->color('warning'),
                 Infolists\Components\TextEntry::make('envia_service')
                     ->label('Paquetería')
                     ->state(fn (Order $record) => ($s = $shipment($record))

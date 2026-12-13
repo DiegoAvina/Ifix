@@ -17,7 +17,18 @@
                 @if ($shipment->sandbox)
                     <x-filament::badge color="warning">Pruebas</x-filament::badge>
                 @endif
+                @if ($shipment->isGenerated())
+                    <x-filament::badge :color="\App\Services\Shipping\Envia\TrackingStatus::color($shipment->tracking_status)">
+                        {{ \App\Services\Shipping\Envia\TrackingStatus::label($shipment->tracking_status) }}
+                    </x-filament::badge>
+                @endif
             </summary>
+
+            @if ($shipment->tracking_review)
+                <div style="margin-top:.75rem;padding:.5rem .75rem;border-radius:.5rem;background:rgba(217,119,6,.12);color:#b45309;font-size:.875rem">
+                    {{ $shipment->tracking_review }}
+                </div>
+            @endif
 
             <div style="margin-top:.75rem;display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.5rem 1.5rem;font-size:.875rem">
                 <div><div style="opacity:.6">Autorizó</div>{{ $shipment->staff ? trim($shipment->staff->first_name.' '.$shipment->staff->last_name) : '—' }}</div>
@@ -43,6 +54,36 @@
             @if ($shipment->error_message)
                 <div style="margin-top:.75rem;padding:.5rem .75rem;border-radius:.5rem;background:rgba(220,38,38,.1);color:#b91c1c;font-size:.875rem">
                     {{ $shipment->error_message }}@if ($shipment->error_code) (código {{ $shipment->error_code }})@endif
+                </div>
+            @endif
+
+            @if ($shipment->isGenerated())
+                <div style="margin-top:.75rem;font-size:.8125rem">
+                    <div style="font-weight:600;margin-bottom:.25rem">
+                        Rastreo
+                        @if ($shipment->delivered_at)
+                            <span style="font-weight:400;opacity:.75">· entregado {{ $shipment->delivered_at->timezone($tz)->format('d/m/Y H:i') }}</span>
+                        @endif
+                        @if ($shipment->tracked_at)
+                            <span style="font-weight:400;opacity:.6">· última consulta {{ $shipment->tracked_at->timezone($tz)->format('d/m/Y H:i') }}</span>
+                        @endif
+                    </div>
+                    @if ($shipment->trackingEvents->isEmpty())
+                        <div style="opacity:.6">Sin avisos de rastreo todavía.</div>
+                    @else
+                        <ol style="margin:0;padding-left:1.25rem;list-style:disc;display:flex;flex-direction:column;gap:.15rem">
+                            @foreach ($shipment->trackingEvents as $tracking)
+                                <li @if ($tracking->result === \App\Models\Shipping\EnviaTrackingEvent::OLD) style="opacity:.55" @endif>
+                                    <span style="opacity:.6">{{ $tracking->occurred_at?->timezone($tz)->format('d/m/Y H:i') }}</span>
+                                    <strong>{{ \App\Services\Shipping\Envia\TrackingStatus::label($tracking->status) }}</strong>
+                                    @if ($tracking->status_description) — {{ $tracking->status_description }} @endif
+                                    @if ($tracking->location) <span style="opacity:.75">({{ $tracking->location }})</span> @endif
+                                    <span style="opacity:.6">· {{ $tracking->source === \App\Models\Shipping\EnviaTrackingEvent::POLL ? 'consulta' : 'aviso de Envia' }}{{ $tracking->result === \App\Models\Shipping\EnviaTrackingEvent::OLD ? ' · llegó tarde' : '' }}</span>
+                                    @if ($tracking->note) <div style="opacity:.75">{{ $tracking->note }}</div> @endif
+                                </li>
+                            @endforeach
+                        </ol>
+                    @endif
                 </div>
             @endif
 

@@ -19,6 +19,7 @@ use App\Http\Middleware\NormalizeCatalogQuery;
 use App\Http\Controllers\Payment\PaymentController;
 use App\Http\Controllers\Payment\MercadoPagoController;
 use App\Http\Controllers\Payment\PaymentWebhookController;
+use App\Http\Controllers\Shipping\EnviaWebhookController;
 
 
 
@@ -270,6 +271,15 @@ Route::middleware('auth')->group(function () {
 Route::post('/payments/mercadopago/webhook', [PaymentWebhookController::class, 'handle'])
     ->middleware('throttle:mercadopago-webhook')
     ->name('payments.mercadopago.webhook');
+
+/*
+| ENVÍOS — Envia (rastreo, Etapa 7). Lo llama el servidor de Envia, sin
+| sesión ni CSRF; su autenticidad se valida con la firma HMAC
+| (ver EnviaWebhookController y bootstrap/app.php).
+*/
+Route::post('/webhooks/envia', [EnviaWebhookController::class, 'handle'])
+    ->middleware('throttle:envia-webhook')
+    ->name('webhooks.envia');
 
 
 require __DIR__.'/auth.php';

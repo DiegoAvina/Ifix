@@ -18,6 +18,11 @@ Schedule::command('payments:mercadopago:reconcile')->everyFiveMinutes()->without
 // pedidos pagados que no se prepararon. No compra guías.
 Schedule::command('envia:preparar --pendientes')->everyFifteenMinutes()->withoutOverlapping();
 
+// Respaldo del webhook de rastreo de Envia (etapa 7): cada hora revisa las
+// guías no entregadas que llevan más de ENVIA_TRACKING_INTERVAL_HOURS
+// (2 por defecto) sin consultarse. Solo lectura en Envia.
+Schedule::command('envia:rastrear')->hourly()->withoutOverlapping();
+
 // Correos en cola (pago recibido, pedido nuevo al personal, enviado…). Así
 // basta con el cron del scheduler (o `schedule:work`): no hace falta dejar
 // un `queue:work` corriendo aparte. Si ese worker existe, no estorba.

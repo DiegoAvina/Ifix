@@ -14,7 +14,7 @@ Documentación oficial: https://docs.envia.com/docs/getting-started
 | 4 | Generación de guías (anti-duplicados, solo sandbox) | ✅ Infraestructura lista; falta la primera guía real de prueba en sandbox |
 | 5 | Selección automática al confirmarse el pago (caja, cotización, paquetería) | ✅ |
 | 6 | Generación automática de guías (interruptor apagado, límites, revisión manual) | Pendiente |
-| 7 | Rastreo (webhook oficial + respaldo programado), estado "Entregado" | Pendiente |
+| 7 | Rastreo (webhook oficial + respaldo programado), estado "Entregado" | ✅ Local; falta la prueba con una guía real de sandbox |
 | 8 | Notificaciones al cliente | Pendiente |
 | 9 | "Mis envíos" en la cuenta del cliente | Pendiente |
 | 10 | Panel de envíos (listado, costos, rentabilidad) | Pendiente |
@@ -41,6 +41,8 @@ Documentación oficial: https://docs.envia.com/docs/getting-started
 | `ENVIA_PRINT_SIZE` | `STOCK_4X6` | Tamaño de la etiqueta: `STOCK_4X6` (térmica 4×6), `PAPER_4X6`, `PAPER_7X4.75` o `PAPER_LETTER` (hoja carta). Formato siempre PDF. |
 | `ENVIA_QUOTE_VALID_HOURS` | `24` | Horas que vale una cotización para comprar la guía con ella. |
 | `ENVIA_AUTO_PREPARE` | `true` | Preparar el envío (caja, cotización, paquetería) al confirmarse el pago. También hay un interruptor en el panel. No compra guías. |
+| `ENVIA_WEBHOOK_SECRET` | — | "Signing secret" (64 caracteres) del webhook `simpleTracking` de Envia. Sin él, `/webhooks/envia` rechaza todo (503). **Nunca** se registra en los logs ni se pega en el chat. Sandbox y producción tienen webhooks (y secretos) distintos. |
+| `ENVIA_TRACKING_INTERVAL_HOURS` | `2` | Horas entre consultas de respaldo de una guía no entregada (`envia:rastrear`). |
 
 ⚠️ El token de pruebas solo funciona con los hosts de pruebas, y el real solo con los reales. Cambiar de ambiente = cambiar las **tres** variables juntas (`ENVIA_TOKEN`, `ENVIA_BASE_URL`, `ENVIA_QUERIES_URL`) y correr `php artisan config:clear`.
 
@@ -209,7 +211,7 @@ Historial: cada intento queda en **Guías** con su bitácora (quién autorizó, 
 |---|---|
 | `envia_shipments` | Un registro por intento: estado (`pending`, `ambiguous`, `generated`, `failed`), opción y precio cotizados, caja, peso, origen, destino confirmado, referencia, guía, folio, id de Envia, URL de rastreo y etiqueta, copia del PDF, precio cobrado, saldo, error, verificación, bitácora, quién autorizó. |
 
-Pendiente para etapas siguientes: cancelar guías, rastreo y habilitar producción.
+Pendiente para etapas siguientes: cancelar guías y habilitar producción. El rastreo es la etapa 7.
 
 ## Selección automática (etapa 5)
 
@@ -296,6 +298,62 @@ php artisan productos:pesos              # aplica (solo peso en g, medidas en cm
 php artisan productos:pesos --sku=IFX-AXID-1L --simular
 ```
 
+## Rastreo (etapa 7)
+
+Envia avisa cada cambio de estado de una guía; IFIX lo guarda como historial de la guía y, cuando se entrega, pasa el pedido a **"Entregado"**. Una tarea programada consulta a Envia por si algún aviso se perdió. Fuentes: https://docs.envia.com/docs/webhooks, https://docs.envia.com/reference/webhook-types y https://docs.envia.com/reference/track-shipments.
+
+### Configurar el webhook en Envia
+
+1. Envia → Configuración → Webhooks → agregar. **Tipo: `simpleTracking`** (v2, firmado). No usar `onShipmentStatusUpdate` ni `statusUpdateWithEcommerceInfo` (versiones antiguas, sin firma).
+2. **URL:** `https://<dominio>/webhooks/envia` (pública, https; `localhost` no sirve). En local, con el túnel de cloudflared. Sandbox y producción usan webhooks distintos.
+3. Copiar el "Signing secret" a `ENVIA_WEBHOOK_SECRET` en el `.env` y correr `php artisan config:clear`. El secreto no se puede cambiar: si se borra y recrea el webhook, hay que actualizar el `.env`.
+
+El botón **Probar** de Envia manda un aviso **sin firma**: `/webhooks/envia` lo rechaza con 401. Es lo correcto (solo comprueba que la URL responde).
+
+### Recepción (`POST /webhooks/envia`, `EnviaWebhookController`)
+
+- Sin sesión ni CSRF (`bootstrap/app.php`), límite de 120 avisos por minuto (`envia-webhook`).
+- Firma: `X-Webhook-Signature` = `v1=` + HMAC-SHA256 hex de `"<X-Webhook-Timestamp>.<X-Webhook-Event>.<cuerpo>"` con el secreto, sobre el cuerpo tal cual llega; comparación en tiempo constante. Si viene `Authorization: Bearer`, debe ser el mismo secreto. `X-Webhook-Timestamp` (milisegundos) no puede tener más de 10 minutos de diferencia.
+- Respuestas: sin firma válida → **401** (no se guarda nada); sin secreto configurado → **503**; error al procesar → **500** (Envia reintenta). Firmado pero de otro tipo (p. ej. `surcharge`) o incompleto → 200 e ignorado. Procesado → 200 `{"received": true, "duplicate": false}`.
+- Envia reintenta hasta 8 veces con el mismo `X-Webhook-Id`: se procesa una sola vez (`event_key` único).
+- Los registros (`envia.webhook.*`, `envia.tracking.*`) nunca incluyen el secreto, la firma, el cuerpo ni el número de guía.
+
+### Reglas (`EnviaTrackingService`, `TrackingStatus`)
+
+- El estado se guarda tal como llega, con el nombre oficial del catálogo de Envia (28 estados) y su etiqueta en español.
+- **Nunca retrocede:** un aviso más viejo que el estado actual se guarda como historial ("llegó tarde") sin cambiar la guía. Nada reemplaza "Entregado".
+- **Cambios al pedido** (decisión D):
+  - `Picked Up` o cualquier estado posterior en tránsito (`Shipped`, `Out for Delivery`, intentos de entrega…) → **"Enviado"** (`dispatched`), solo desde "Pago recibido". Así una recolección cuyo aviso se perdió queda cubierta por el siguiente. `Created`, `Pending` y `Out for Pickup` no cambian el pedido.
+  - `Delivered` → **"Entregado"** (`delivered`), desde "Pago recibido" o "Enviado".
+  - Con el pedido en otro estado (p. ej. cancelado o en revisión de pago) se registra el aviso y la guía queda **en revisión**, sin cambiar el pedido.
+  - Estos cambios **no envían correos** (los correos de Lunar solo salen desde el panel; avisos al cliente: etapa 8) ni vuelven a preparar el envío.
+- **Revisión** (`tracking_review`, aviso en el pedido): `Canceled`, `Lost`, `Returned`, `Pickup at Office`, `Delivered at Origin`, `Damaged`, `Return problem`, `Address error`, `Undeliverable`, `Rejected`, `Partially Delivered` y cualquier estado fuera del catálogo. No tocan el pedido, pagos ni reembolsos. Se limpia cuando llega un estado normal.
+- Guías que no son de IFIX (o no generadas): el aviso se guarda como "sin envío asociado" y se responde 200.
+
+### Respaldo (`envia:rastrear`)
+
+```bash
+php artisan envia:rastrear                      # guías no entregadas sin consultar en 2 h (máx. 20)
+php artisan envia:rastrear --guia=7000000001    # una guía, sin esperar el intervalo
+```
+
+El scheduler lo corre cada hora. Consulta `POST /ship/generaltrack/` (solo lectura) en lotes de 10 guías y aplica el estado con las mismas reglas. Si el estado no cambió no registra nada. De la respuesta solo se guardan estado, fechas e historial de la paquetería: **no** se copian nombre, teléfono, correo ni dirección del destinatario. La hora de un estado consultado es la de la consulta (las fechas del historial vienen en la zona de cada paquetería).
+
+### En el panel
+
+El recuadro **Guía de envío** del pedido muestra el estado de rastreo y el aviso de revisión; **Guías** muestra la línea de tiempo (aviso de Envia o consulta, ubicación, avisos tardíos) y la fecha de entrega.
+
+### Tablas
+
+| Tabla | Contenido |
+|---|---|
+| `envia_tracking_events` | Un registro por aviso o consulta con cambio: clave única (`wh:<X-Webhook-Id>` o `track:<guía>:<estado>`), guía, origen (`webhook`/`consulta`), estado, descripción, ubicación, fecha, resultado (`applied`, `old`, `review`, `unmatched`), nota y aviso original. |
+| `envia_shipments` (columnas nuevas) | `tracking_status`, `tracking_status_at`, `delivered_at`, `tracked_at` (última consulta), `tracking_review`. |
+
+### Probar en local
+
+No hay guías reales en sandbox todavía, así que los avisos se simulan firmados con el secreto (`tests/Feature/EnviaTrackingTest.php`). La prueba de punta a punta (Envia → túnel → IFIX) requiere generar una guía de sandbox, que necesita autorización.
+
 ## Pruebas con datos estimados (sandbox)
 
 Para seguir desarrollando sin productos ni cajas físicas. **El mismo flujo** que un pedido real (`OrderPackageWeight` → `BoxSelector` → `EnviaRateService` → `CarrierSelector`), pero a partir de un **escenario** (SKUs + cantidades + C.P.) en vez de un pedido (`PackageRequest`), y solo en el sandbox.
@@ -323,7 +381,7 @@ El modo prueba se niega a correr si `ENVIA_BASE_URL` no es el sandbox. No genera
 
 ## Pruebas
 
-`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
+`tests/Feature/EnviaClientTest.php` (cliente), `tests/Feature/EnviaQuoteTest.php` (cajas, configuración, peso, cotización), `tests/Feature/EnviaLabelTest.php` (guías, duplicados, errores, verificación, etiqueta, panel) y `tests/Feature/EnviaPreparationTest.php` (disparo al pagar, caja, criterios, revisión, unidades y pesos estimados, cola, panel) y `tests/Feature/WeightUnitTest.php` (conversión de unidades, checkout, catálogo y `productos:pesos`) y `tests/Feature/EnviaTestQuoteTest.php` (cajas simuladas, cotización de prueba, costos, candados) y `tests/Feature/EnviaTrackingTest.php` (firma del webhook, duplicados, avisos tardíos, "Entregado", revisión, respaldo, panel) simulan la API (`Http::fake` + `Http::preventStrayRequests`): ninguna prueba sale a internet ni genera guías. `phpunit.xml` fija `ENVIA_TOKEN` vacío, `ENVIA_LABELS_ENABLED=false` y `ENVIA_AUTO_PREPARE=false`.
 
 ## Puntos de la documentación por confirmar en sandbox
 
@@ -331,3 +389,5 @@ El modo prueba se niega a correr si `ENVIA_BASE_URL` no es el sandbox. No genera
 - Campos de `GET /shipments` para reconocer una guía (nombres `consignee_*`, formato de `created_at`, si `tracking_number` viene arriba o en `packages`): se confirman con la primera verificación real.
 - Si el saldo de sandbox se cobra y cómo se recarga: la documentación se contradice.
 - Valor de `meta` al generar una guía (no documentado); hoy se acepta cualquiera distinto de `"error"` con `data`.
+- Rastreo: si el webhook firmado también manda `Authorization: Bearer` (la guía dice que sí; si no llega, se acepta solo con la firma), qué valores de `status` manda en la práctica y si `created_at` siempre viene. Se confirma con la primera guía de sandbox.
+- Rastreo: qué responde `/ship/generaltrack/` para una guía inexistente y cuántas guías acepta por consulta (se usan lotes de 10; el error 1129 indica demasiadas).

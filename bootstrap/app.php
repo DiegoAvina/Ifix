@@ -19,6 +19,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // no con CSRF.
         $middleware->validateCsrfTokens(except: [
             'payments/mercadopago/webhook',
+            // Envia (rastreo): se autentica con su firma HMAC (EnviaWebhookController).
+            'webhooks/envia',
         ]);
 
         // Global: se aplica a toda respuesta, incluido el panel /admin

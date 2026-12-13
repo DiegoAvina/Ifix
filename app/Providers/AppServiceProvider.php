@@ -193,6 +193,12 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(60)->by($request->ip());
         });
 
+        // Avisos de rastreo de Envia: uno por cambio de estado de cada
+        // guía, más reintentos. Generoso por la misma razón que el de arriba.
+        RateLimiter::for('envia-webhook', function (Request $request) {
+            return Limit::perMinute(120)->by($request->ip());
+        });
+
         // /checkout/place requiere sesión, así que el usuario
         // autenticado es una clave más correcta que la IP (varios
         // clientes legítimos pueden compartir IP en una oficina/NAT;

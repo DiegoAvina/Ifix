@@ -5,6 +5,7 @@ namespace App\Models\Shipping;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Lunar\Admin\Models\Staff;
 use Lunar\Models\Order;
 
@@ -56,6 +57,11 @@ class EnviaShipment extends Model
         'destination',
         'order_reference',
         'tracking_number',
+        'tracking_status',
+        'tracking_status_at',
+        'delivered_at',
+        'tracked_at',
+        'tracking_review',
         'folio',
         'envia_shipment_id',
         'track_url',
@@ -87,6 +93,9 @@ class EnviaShipment extends Model
         'sandbox' => 'boolean',
         'requested_at' => 'datetime',
         'completed_at' => 'datetime',
+        'tracking_status_at' => 'datetime',
+        'delivered_at' => 'datetime',
+        'tracked_at' => 'datetime',
     ];
 
     public function order(): BelongsTo
@@ -102,6 +111,21 @@ class EnviaShipment extends Model
     public function quote(): BelongsTo
     {
         return $this->belongsTo(EnviaQuote::class, 'envia_quote_id');
+    }
+
+    public function trackingEvents(): HasMany
+    {
+        return $this->hasMany(EnviaTrackingEvent::class)->latest('id');
+    }
+
+    /**
+     * Guías generadas que aún no se entregan (las que se rastrean).
+     */
+    public function scopeInTransit(Builder $query): Builder
+    {
+        return $query->where('status', self::GENERATED)
+            ->whereNotNull('tracking_number')
+            ->whereNull('delivered_at');
     }
 
     public function scopeActive(Builder $query): Builder

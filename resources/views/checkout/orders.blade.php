@@ -35,7 +35,7 @@
                 @foreach ($orders as $order)
                     @php
                         $statusTone = match ($order->status) {
-                            'payment-received', 'dispatched' => 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
+                            'payment-received', 'dispatched', 'delivered' => 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
                             'awaiting-payment', 'payment-offline', 'payment-review' => 'bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300',
                             'cancelled' => 'bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300',
                             default => 'bg-neutral-100 text-neutral-700 dark:bg-white/10 dark:text-neutral-200',

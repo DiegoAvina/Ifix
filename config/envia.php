@@ -75,4 +75,18 @@ return [
     */
     'auto_prepare' => (bool) env('ENVIA_AUTO_PREPARE', true),
 
+    /*
+    | Etapa 7: rastreo. Envia avisa a POST /webhooks/envia (tipo
+    | simpleTracking, evento tracking.simple) firmando cada aviso con
+    | HMAC-SHA256 ("Signing secret" del webhook, 64 caracteres). Sin
+    | secreto, el endpoint rechaza todo. Cada aviso tiene una vigencia
+    | (Envia reintenta durante ~4 minutos con la hora original).
+    | El respaldo (envia:rastrear) consulta las guías no entregadas.
+    */
+    'webhook_secret' => env('ENVIA_WEBHOOK_SECRET'),
+
+    'webhook_tolerance_seconds' => 600,
+
+    'tracking_interval_hours' => (int) env('ENVIA_TRACKING_INTERVAL_HOURS', 2),
+
 ];
