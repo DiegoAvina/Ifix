@@ -235,13 +235,13 @@ class WeightUnitTest extends TestCase
         $this->assertSame('mm', $variant->weight_unit);
     }
 
-    public function test_weights_command_applies_only_weight_and_unit_after_confirming(): void
+    public function test_weights_command_without_dimensions_applies_only_weight_and_unit_after_confirming(): void
     {
         $variant = $this->seedCatalog();
         $before = $variant->only(['stock', 'length_value', 'length_unit', 'sku']);
 
         $this->artisan('productos:pesos')
-            ->expectsConfirmation('¿Aplicar 1 cambios de peso?', 'no')
+            ->expectsConfirmation('¿Aplicar 1 cambios de peso y medidas?', 'no')
             ->expectsOutputToContain('Cancelado')
             ->assertSuccessful();
         $this->assertEquals(0, $variant->fresh()->weight_value);
@@ -273,5 +273,99 @@ class WeightUnitTest extends TestCase
         $this->assertSame('por_verificar', config("product_weights.{$variant->sku}.status"));
         $this->assertSame($configFile, file_get_contents(config_path('product_weights.php')));
         $this->assertNotContains(ProductWeightCatalog::VERIFIED, array_column(app(ProductWeightCatalog::class)->entries(), 'status'));
+    }
+
+    // ── Medidas ─────────────────────────────────────────────────────────
+
+    public function test_catalog_reads_dimensions_and_ignores_invalid_ones(): void
+    {
+        config(['product_weights' => [
+            'OK' => ['grams' => 500, 'dimensions' => [9, 5.5, '20'], 'status' => 'estimado'],
+            'SIN' => ['grams' => 500, 'status' => 'estimado'],
+            'CERO' => ['grams' => 500, 'dimensions' => [9, 0, 20], 'status' => 'estimado'],
+            'DOS' => ['grams' => 500, 'dimensions' => [9, 5], 'status' => 'estimado'],
+            'TEXTO' => ['grams' => 500, 'dimensions' => [9, 'x', 20], 'status' => 'estimado'],
+            'RARO' => ['grams' => 500, 'status' => 'inventado'],
+        ]]);
+
+        $entries = app(ProductWeightCatalog::class)->entries();
+
+        $this->assertSame([9.0, 5.5, 20.0], $entries['OK']['dimensions']);
+        foreach (['SIN', 'CERO', 'DOS', 'TEXTO'] as $sku) {
+            $this->assertNull($entries[$sku]['dimensions'], $sku);
+        }
+        // Un estado desconocido nunca cuenta como verificado.
+        $this->assertSame('por_verificar', $entries['RARO']['status']);
+        $this->assertSame(0.99, ProductWeightCatalog::liters([9, 5.5, 20]));
+    }
+
+    public function test_shipped_catalog_has_26_unverified_products_with_weight_and_dimensions(): void
+    {
+        $entries = require config_path('product_weights.php');
+        $parsed = app(ProductWeightCatalog::class)->entries();
+
+        $this->assertCount(26, $entries);
+        $this->assertCount(26, $parsed);
+        foreach ($entries as $sku => $entry) {
+            // Estado escrito explícitamente y nunca "verificado" (solo se pone a mano al pesar y medir).
+            $this->assertContains($entry['status'], ['estimado', 'por_verificar'], $sku);
+            $this->assertGreaterThan(0, $entry['grams'], $sku);
+            $this->assertNotNull(ProductWeightCatalog::dimensions($entry['dimensions'] ?? null), $sku);
+            $this->assertNotEmpty($entry['note'] ?? null, $sku);
+        }
+        $this->assertSame(
+            ['estimado' => 21, 'por_verificar' => 5],
+            collect($entries)->countBy('status')->sortKeys()->all(),
+        );
+    }
+
+    public function test_weights_command_syncs_weight_dimensions_and_volume(): void
+    {
+        $variant = $this->seedCatalog();
+        $variant->update(['stock' => 7, 'length_value' => 0, 'length_unit' => 'mm', 'width_value' => 0, 'width_unit' => 'mm', 'height_value' => 0, 'height_unit' => 'mm', 'volume_value' => 0, 'volume_unit' => 'mm']);
+        config(['product_weights' => [$variant->sku => ['grams' => 660, 'dimensions' => [9, 5.5, 20], 'status' => 'estimado']]]);
+
+        // La simulación muestra las medidas nuevas y no toca nada.
+        $this->artisan('productos:pesos', ['--simular' => true])
+            ->expectsOutputToContain('9 × 5.5 × 20 cm')
+            ->expectsOutputToContain('1 por actualizar · 0 sin cambio · 0 no encontrados')
+            ->assertSuccessful();
+        $this->assertEquals(0, $variant->fresh()->length_value);
+        $this->assertSame('mm', $variant->fresh()->length_unit);
+
+        $this->artisan('productos:pesos', ['--force' => true])->assertSuccessful();
+
+        $variant->refresh();
+        $this->assertEquals(660, $variant->weight_value);
+        $this->assertSame('g', $variant->weight_unit);
+        $this->assertEquals([9, 5.5, 20], [(float) $variant->length_value, (float) $variant->width_value, (float) $variant->height_value]);
+        $this->assertSame(['cm', 'cm', 'cm'], [$variant->length_unit, $variant->width_unit, $variant->height_unit]);
+        $this->assertEquals(0.99, (float) $variant->volume_value); // 9 × 5.5 × 20 = 990 ml
+        $this->assertSame('l', $variant->volume_unit);
+        $this->assertSame(7, (int) $variant->stock); // nada más del producto
+        $this->assertSame('estimado', app(ProductWeightCatalog::class)->unverified($variant));
+
+        // Catálogo y base coinciden: una segunda pasada no cambia nada.
+        $this->artisan('productos:pesos', ['--simular' => true])
+            ->expectsOutputToContain('0 por actualizar · 1 sin cambio · 0 no encontrados')
+            ->assertSuccessful();
+        $this->artisan('productos:pesos', ['--force' => true])
+            ->expectsOutputToContain('No hay nada que actualizar.')
+            ->assertSuccessful();
+    }
+
+    public function test_weights_command_detects_a_dimension_that_no_longer_matches(): void
+    {
+        $variant = $this->seedCatalog();
+        config(['product_weights' => [$variant->sku => ['grams' => 560, 'dimensions' => [7, 7, 20], 'status' => 'estimado']]]);
+        $this->artisan('productos:pesos', ['--force' => true])->assertSuccessful();
+
+        // Alguien cambió solo el alto en el panel.
+        $variant->update(['height_value' => 21]);
+
+        $this->artisan('productos:pesos', ['--simular' => true])
+            ->expectsOutputToContain('1 por actualizar · 0 sin cambio')
+            ->assertSuccessful();
+        $this->assertEquals(21, $variant->fresh()->height_value);
     }
 }

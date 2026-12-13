@@ -285,11 +285,11 @@ php artisan envia:preparar --pendientes  # encola pagados de 14 días sin prepar
 
 **Variantes nuevas en gramos.** La migración `2026_12_15_000000_change_default_weight_unit_on_product_variants` cambia **solo el valor por omisión** de `weight_unit` de `mm` a `g` (`alter table lunar_product_variants modify weight_unit varchar(255) null default 'g'`). No modifica registros existentes ni las unidades de largo, ancho, alto o volumen; el `down()` regresa el valor por omisión a `mm`. Las variantes ya creadas conservan su unidad (las que tengan `mm` siguen así hasta que el personal elija una unidad de masa). Al duplicar una variante (opciones de producto), Lunar copia la unidad de la original.
 
-**Pesos estimados.** `config/product_weights.php` lista el peso de cada SKU (gramos, producto + envase) con su estado: `verificado` (pesado), `estimado` (sacado del contenido del título) o `por_verificar` (estimación con poca confianza). Mientras una variante tenga **exactamente** un peso no verificado de esa lista, la preparación cotiza pero deja el pedido en **revisión** ("Peso estimado, no verificado"): una estimación nunca deja un pedido listo ni habilita la generación automática de guías. Al pesar un producto, cambia su valor y pon `verificado`; si el personal captura otro peso en el panel, deja de coincidir y se toma como dato capturado.
+**Pesos estimados.** `config/product_weights.php` lista por SKU el peso (gramos, producto + envase), las medidas (`[largo, ancho, alto]` en cm, producto parado) y un estado que vale para ambos: `verificado` (pesado y medido), `estimado` (sacado del título y la foto) o `por_verificar` (estimación con poca confianza). Hoy los 26 productos están como `estimado` (21) o `por_verificar` (5), con estimaciones del 13/12/2026; ninguno está verificado. El comando nunca cambia el estado: se pone `verificado` a mano. Mientras una variante tenga **exactamente** un peso no verificado de esa lista, la preparación cotiza pero deja el pedido en **revisión** ("Peso estimado, no verificado"): una estimación nunca deja un pedido listo ni habilita la generación automática de guías. Al pesar un producto, cambia su valor y pon `verificado`; si el personal captura otro peso en el panel, deja de coincidir y se toma como dato capturado.
 
 ```
-php artisan productos:pesos --simular    # muestra peso actual → nuevo por SKU, sin tocar nada
-php artisan productos:pesos              # aplica (solo weight_value y weight_unit; pide confirmación)
+php artisan productos:pesos --simular    # muestra peso y medidas actuales → nuevos por SKU, sin tocar nada
+php artisan productos:pesos              # aplica (solo peso en g, medidas en cm y su volumen en l; pide confirmación)
 php artisan productos:pesos --sku=IFX-AXID-1L --simular
 ```
 

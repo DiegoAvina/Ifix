@@ -707,4 +707,33 @@ class EnviaPreparationTest extends TestCase
         config(['product_weights' => [$this->variant->sku => ['grams' => 380, 'status' => 'estimado']]]);
         $this->assertSame(EnviaPreparation::READY, $this->prepare($this->order())->status);
     }
+
+    public function test_every_product_of_the_real_catalog_is_sent_to_review(): void
+    {
+        $this->fakeEnvia();
+        $this->box(['max_weight_kg' => 10]);
+        $entries = require config_path('product_weights.php');
+        $this->assertCount(26, $entries);
+
+        foreach ($entries as $sku => $entry) {
+            // La variante queda exactamente como la deja productos:pesos.
+            [$l, $w, $h] = $entry['dimensions'];
+            $this->variant->update([
+                'sku' => $sku,
+                'weight_value' => $entry['grams'], 'weight_unit' => 'g',
+                'length_value' => $l, 'width_value' => $w, 'height_value' => $h,
+                'length_unit' => 'cm', 'width_unit' => 'cm', 'height_unit' => 'cm',
+            ]);
+
+            $preparation = $this->prepare($this->order());
+
+            $this->assertSame(EnviaPreparation::NEEDS_REVIEW, $preparation->status, $sku);
+            $this->assertStringStartsWith('Peso estimado, no verificado', $preparation->review_reasons[0], $sku);
+            $this->assertSame($entry['status'], $preparation->decision['estimated_weights'][0]['status'], $sku);
+        }
+
+        $this->assertSame(0, EnviaPreparation::query()->where('status', EnviaPreparation::READY)->count());
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/ship/generate'));
+        $this->assertSame(0, EnviaShipment::query()->count());
+    }
 }

@@ -21,7 +21,7 @@ class ProductWeightCatalog
     public const STATUSES = [self::VERIFIED, self::ESTIMATED, self::TO_VERIFY];
 
     /**
-     * @return array<string, array{grams: float, status: string, note: ?string}>
+     * @return array<string, array{grams: float, dimensions: ?array{0: float, 1: float, 2: float}, status: string, note: ?string}>
      */
     public function entries(): array
     {
@@ -29,10 +29,35 @@ class ProductWeightCatalog
             ->filter(fn ($entry, $sku) => is_string($sku) && is_array($entry) && isset($entry['grams']))
             ->map(fn (array $entry) => [
                 'grams' => (float) $entry['grams'],
+                'dimensions' => self::dimensions($entry['dimensions'] ?? null),
                 'status' => in_array($entry['status'] ?? null, self::STATUSES, true) ? $entry['status'] : self::TO_VERIFY,
                 'note' => $entry['note'] ?? null,
             ])
             ->all();
+    }
+
+    /**
+     * [largo, ancho, alto] en cm, todos mayores a 0; si no, null (no se usan).
+     *
+     * @return ?array{0: float, 1: float, 2: float}
+     */
+    public static function dimensions(mixed $value): ?array
+    {
+        if (! is_array($value) || count($value) !== 3) {
+            return null;
+        }
+
+        $cm = array_map(fn ($v) => is_numeric($v) ? (float) $v : 0.0, array_values($value));
+
+        return min($cm) > 0 ? $cm : null;
+    }
+
+    /**
+     * Volumen en litros de unas medidas en cm (como lo guarda Lunar).
+     */
+    public static function liters(array $cm): float
+    {
+        return round($cm[0] * $cm[1] * $cm[2] / 1000, 4);
     }
 
     /**
